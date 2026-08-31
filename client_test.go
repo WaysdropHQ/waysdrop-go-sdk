@@ -19,8 +19,7 @@ type signatureFixture struct {
 func loadFixture(t *testing.T) signatureFixture {
 	t.Helper()
 	_, file, _, _ := runtime.Caller(0)
-	root := filepath.Join(filepath.Dir(file), "..", "..", "waysdrop-api-spec", "fixtures")
-	data, err := os.ReadFile(filepath.Join(root, "signature.json"))
+	data, err := os.ReadFile(filepath.Join(filepath.Dir(file), "tests", "fixtures", "signature.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
