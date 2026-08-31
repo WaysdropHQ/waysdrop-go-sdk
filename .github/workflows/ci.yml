@@ -3,6 +3,7 @@ name: CI
 on:
     push:
         branches: [main, master]
+        tags: ["v*"]
     pull_request:
 
 jobs:
@@ -14,4 +15,3 @@ jobs:
               with:
                   go-version: "1.22"
             - run: go test ./...
-              working-directory: waysdrop-go-sdk
