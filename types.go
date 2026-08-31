@@ -1,0 +1,188 @@
+package waysdrop
+
+type DisplayMoneyLocal struct {
+	Currency string  `json:"currency"`
+	Amount   float64 `json:"amount"`
+	Symbol   string  `json:"symbol,omitempty"`
+}
+
+type DisplayMoney struct {
+	USD   float64            `json:"usd"`
+	Local *DisplayMoneyLocal `json:"local,omitempty"`
+}
+
+type DistanceInfo struct {
+	DistanceKm  float64 `json:"distanceKm"`
+	EtaSeconds  float64 `json:"etaSeconds"`
+}
+
+type GeoLocation struct {
+	ID           string  `json:"id,omitempty"`
+	AddressLine1 string  `json:"addressLine1,omitempty"`
+	LgaOrCity    string  `json:"lgaOrCity,omitempty"`
+	State        string  `json:"state,omitempty"`
+	Country      string  `json:"country,omitempty"`
+	CountryCode  string  `json:"countryCode,omitempty"`
+	Lat          float64 `json:"lat,omitempty"`
+	Lon          float64 `json:"lon,omitempty"`
+	GooglePlaceID string `json:"googlePlaceId,omitempty"`
+}
+
+type CountryLocation struct {
+	Value       string `json:"value"`
+	Name        string `json:"name"`
+	Type        string `json:"type"`
+	Country     string `json:"country"`
+	CountryCode string `json:"countryCode"`
+}
+
+type StateLocation struct {
+	Value       string `json:"value"`
+	Name        string `json:"name"`
+	Type        string `json:"type"`
+	State       string `json:"state"`
+	Country     string `json:"country"`
+	CountryCode string `json:"countryCode"`
+}
+
+type CityLocation struct {
+	LocationID  string  `json:"locationId,omitempty"`
+	Value     string  `json:"value"`
+	Country   string  `json:"country"`
+	CountryCode string `json:"countryCode"`
+	Lat       float64 `json:"lat,omitempty"`
+	Lon       float64 `json:"lon,omitempty"`
+	LgaOrCity string  `json:"lgaOrCity,omitempty"`
+	State     string  `json:"state,omitempty"`
+}
+
+type FleetType struct {
+	ID          string  `json:"id"`
+	Name        string  `json:"name"`
+	Icon        *string `json:"icon,omitempty"`
+	Description *string `json:"description,omitempty"`
+}
+
+type RouteDataResponse struct {
+	Distance    DistanceInfo `json:"distance"`
+	RouteType   string       `json:"routeType"`
+	Origin      GeoLocation  `json:"origin"`
+	Destination GeoLocation  `json:"destination"`
+}
+
+type PricingResponse struct {
+	Distance  DistanceInfo           `json:"distance"`
+	RouteType string                 `json:"routeType"`
+	Costs     map[string]interface{} `json:"costs"`
+}
+
+type DeliveryPackage struct {
+	ID        string       `json:"id"`
+	Name      string       `json:"name"`
+	Quantity  int          `json:"quantity"`
+	Weight    interface{}  `json:"weight"`
+	Value     interface{}  `json:"value"`
+	Size      string       `json:"size"`
+	ValueDisplay *DisplayMoney `json:"valueDisplay,omitempty"`
+}
+
+type DeliverySummary struct {
+	ID          string       `json:"id"`
+	TrackingID  string       `json:"trackingId"`
+	Status      string       `json:"status"`
+	Type        string       `json:"type,omitempty"`
+	RouteType   string       `json:"routeType,omitempty"`
+	DeliveryFee interface{}  `json:"deliveryFee,omitempty"`
+	Origin      *GeoLocation `json:"origin,omitempty"`
+	Destination *GeoLocation `json:"destination,omitempty"`
+}
+
+type DeliveryDetail struct {
+	DeliverySummary
+	DeliverySteps []map[string]interface{} `json:"deliverySteps,omitempty"`
+	Proofs        []map[string]interface{} `json:"proofs,omitempty"`
+	FleetType     *FleetType               `json:"fleetType,omitempty"`
+	P2PDelivery   map[string]interface{}   `json:"p2pDelivery,omitempty"`
+	Courier       map[string]interface{}   `json:"courier,omitempty"`
+}
+
+type CreateDeliveryResponse struct {
+	ID          string                 `json:"id"`
+	Status      string                 `json:"status"`
+	TotalWeight interface{}            `json:"totalWeight,omitempty"`
+	TotalValue  interface{}            `json:"totalValue,omitempty"`
+	DeliveryID  string                 `json:"deliveryId,omitempty"`
+	Delivery    *DeliverySummary       `json:"delivery,omitempty"`
+	Processor   string                 `json:"processor,omitempty"`
+	Reference   string                 `json:"reference,omitempty"`
+	ChargeCurrency string              `json:"charge_currency,omitempty"`
+	ChargeAmount   float64             `json:"charge_amount,omitempty"`
+	AuthorizationURL string            `json:"authorization_url,omitempty"`
+	CheckoutURL      string            `json:"checkout_url,omitempty"`
+}
+
+type CancelDeliveryResponse struct {
+	Delivery map[string]string `json:"delivery"`
+}
+
+type MerchantWallet struct {
+	ID           string        `json:"id"`
+	CurrencyCode string        `json:"currencyCode"`
+	Balance      string        `json:"balance"`
+	BalanceDisplay *DisplayMoney `json:"balanceDisplay,omitempty"`
+}
+
+type PaymentCheckoutResponse struct {
+	Processor        string  `json:"processor"`
+	Reference        string  `json:"reference"`
+	ChargeCurrency   string  `json:"charge_currency"`
+	ChargeAmount     float64 `json:"charge_amount"`
+	AuthorizationURL string  `json:"authorization_url,omitempty"`
+	CheckoutURL      string  `json:"checkout_url,omitempty"`
+}
+
+type StoreProfile struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Tag  string `json:"tag"`
+}
+
+type AccountSummary struct {
+	UserID                     string        `json:"userId"`
+	CountryCode                string        `json:"countryCode"`
+	DisplayCurrency            string        `json:"displayCurrency"`
+	MerchantWalletCurrencyCode string        `json:"merchantWalletCurrencyCode"`
+	StoreProfile               *StoreProfile `json:"storeProfile"`
+}
+
+type ExchangeRateResponse struct {
+	From    string  `json:"from"`
+	To      string  `json:"to"`
+	Rate    float64 `json:"rate"`
+	IsStale bool    `json:"isStale,omitempty"`
+}
+
+type ConvertCurrencyResponse struct {
+	From            string  `json:"from"`
+	To              string  `json:"to"`
+	Amount          float64 `json:"amount"`
+	ConvertedAmount float64 `json:"convertedAmount"`
+	Rate            float64 `json:"rate"`
+}
+
+type PaginatedMeta struct {
+	Total      int `json:"total"`
+	Page       int `json:"page"`
+	Limit      int `json:"limit"`
+	TotalPages int `json:"totalPages"`
+}
+
+type ListDeliveriesResponse struct {
+	Data []DeliveryDetail `json:"data"`
+	Meta PaginatedMeta    `json:"meta"`
+}
+
+type WebhookEnvelope struct {
+	Event string                 `json:"event"`
+	Data  map[string]interface{} `json:"data"`
+}

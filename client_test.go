@@ -53,15 +53,15 @@ func TestVerifySignature(t *testing.T) {
 
 func TestParseWebhook(t *testing.T) {
 	f := loadFixture(t)
-	event, data, err := waysdrop.ParseWebhook([]byte(f.RawBody))
+	envelope, err := waysdrop.ParseWebhook([]byte(f.RawBody))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if event != "p2p.delivery.created" {
-		t.Fatalf("unexpected event %s", event)
+	if envelope.Event != "p2p.delivery.created" {
+		t.Fatalf("unexpected event %s", envelope.Event)
 	}
-	if data["trackingId"] != "P2P-TEST-001" {
-		t.Fatalf("unexpected data %+v", data)
+	if envelope.Data["trackingId"] != "P2P-TEST-001" {
+		t.Fatalf("unexpected data %+v", envelope.Data)
 	}
 }
 

@@ -89,40 +89,91 @@ func InferBaseURL(apiKey string) string {
 	return "https://staging-api.waysdrop.com"
 }
 
-func (c *Client) ListCountries(search string, limit int) (any, error) {
-	return c.get("/api/countries", map[string]string{"search": search, "limit": itoa(limit)})
+func decodeValue[T any](raw any) (T, error) {
+	var out T
+	if raw == nil {
+		return out, errors.New("empty response")
+	}
+	b, err := json.Marshal(raw)
+	if err != nil {
+		return out, err
+	}
+	if err := json.Unmarshal(b, &out); err != nil {
+		return out, err
+	}
+	return out, nil
 }
 
-func (c *Client) ListStates(search string, limit int) (any, error) {
-	return c.get("/api/states", map[string]string{"search": search, "limit": itoa(limit)})
+func (c *Client) ListCountries(search string, limit int) ([]CountryLocation, error) {
+	raw, err := c.get("/api/countries", map[string]string{"search": search, "limit": itoa(limit)})
+	if err != nil {
+		return nil, err
+	}
+	return decodeValue[[]CountryLocation](raw)
 }
 
-func (c *Client) ListCities(search string, limit int) (any, error) {
-	return c.get("/api/cities", map[string]string{"search": search, "limit": itoa(limit)})
+func (c *Client) ListStates(search string, limit int) ([]StateLocation, error) {
+	raw, err := c.get("/api/states", map[string]string{"search": search, "limit": itoa(limit)})
+	if err != nil {
+		return nil, err
+	}
+	return decodeValue[[]StateLocation](raw)
 }
 
-func (c *Client) GetRoute(origin, destination map[string]any) (any, error) {
-	return c.post("/api/route", map[string]any{"origin": origin, "destination": destination}, "")
+func (c *Client) ListCities(search string, limit int) ([]CityLocation, error) {
+	raw, err := c.get("/api/cities", map[string]string{"search": search, "limit": itoa(limit)})
+	if err != nil {
+		return nil, err
+	}
+	return decodeValue[[]CityLocation](raw)
 }
 
-func (c *Client) ListFleetTypes() (any, error) {
-	return c.get("/api/fleet-types", nil)
+func (c *Client) GetRoute(origin, destination map[string]any) (RouteDataResponse, error) {
+	raw, err := c.post("/api/route", map[string]any{"origin": origin, "destination": destination}, "")
+	if err != nil {
+		return RouteDataResponse{}, err
+	}
+	return decodeValue[RouteDataResponse](raw)
 }
 
-func (c *Client) GetPricing(body map[string]any, currency string) (any, error) {
-	return c.post("/api/pricing", withCurrency(body, currency, c.displayCurrency), currency)
+func (c *Client) ListFleetTypes() ([]FleetType, error) {
+	raw, err := c.get("/api/fleet-types", nil)
+	if err != nil {
+		return nil, err
+	}
+	return decodeValue[[]FleetType](raw)
 }
 
-func (c *Client) CreateDeliveryRequest(body map[string]any, currency string) (any, error) {
-	return c.post("/api/request", withCurrency(body, currency, c.displayCurrency), currency)
+func (c *Client) GetPricing(body map[string]any, currency string) (PricingResponse, error) {
+	raw, err := c.post("/api/pricing", withCurrency(body, currency, c.displayCurrency), currency)
+	if err != nil {
+		return PricingResponse{}, err
+	}
+	return decodeValue[PricingResponse](raw)
 }
 
-func (c *Client) CancelDeliveryRequest(deliveryID string) (any, error) {
-	return c.post("/api/request/"+deliveryID+"/cancel", map[string]any{}, "")
+func (c *Client) CreateDeliveryRequest(body map[string]any, currency string) (CreateDeliveryResponse, error) {
+	raw, err := c.post("/api/request", withCurrency(body, currency, c.displayCurrency), currency)
+	if err != nil {
+		return CreateDeliveryResponse{}, err
+	}
+	return decodeValue[CreateDeliveryResponse](raw)
 }
 
-func (c *Client) CreateOrUpdatePackage(body map[string]any, currency string) (any, error) {
-	return c.post("/api/package", withCurrency(body, currency, c.displayCurrency), currency)
+func (c *Client) CancelDeliveryRequest(deliveryID string) (CancelDeliveryResponse, error) {
+	raw, err := c.post("/api/request/"+deliveryID+"/cancel", map[string]any{}, "")
+	if err != nil {
+		return CancelDeliveryResponse{}, err
+	}
+	return decodeValue[CancelDeliveryResponse](raw)
+}
+
+func (c *Client) CreateOrUpdatePackage(body map[string]any, currency string) (DeliveryPackage, error) {
+	raw, err := c.post("/api/package", withCurrency(body, currency, c.displayCurrency), currency)
+	if err != nil {
+		return DeliveryPackage{}, err
+	}
+	return decodeValue[DeliveryPackage](raw)
 }
 
 func (c *Client) DeletePackage(packageID string) error {
@@ -130,40 +181,72 @@ func (c *Client) DeletePackage(packageID string) error {
 	return err
 }
 
-func (c *Client) ListPackages(currency string) (any, error) {
-	return c.get("/api/packages", map[string]string{"currency": pickCurrency(currency, c.displayCurrency)})
+func (c *Client) ListPackages(currency string) ([]DeliveryPackage, error) {
+	raw, err := c.get("/api/packages", map[string]string{"currency": pickCurrency(currency, c.displayCurrency)})
+	if err != nil {
+		return nil, err
+	}
+	return decodeValue[[]DeliveryPackage](raw)
 }
 
-func (c *Client) GetWallet(currency string) (any, error) {
-	return c.get("/api/wallet", map[string]string{"currency": pickCurrency(currency, c.displayCurrency)})
+func (c *Client) GetWallet(currency string) (MerchantWallet, error) {
+	raw, err := c.get("/api/wallet", map[string]string{"currency": pickCurrency(currency, c.displayCurrency)})
+	if err != nil {
+		return MerchantWallet{}, err
+	}
+	return decodeValue[MerchantWallet](raw)
 }
 
-func (c *Client) CreatePaymentCheckout(body map[string]any, currency string) (any, error) {
-	return c.post("/api/payments/checkout", withCurrency(body, currency, c.displayCurrency), currency)
+func (c *Client) CreatePaymentCheckout(body map[string]any, currency string) (PaymentCheckoutResponse, error) {
+	raw, err := c.post("/api/payments/checkout", withCurrency(body, currency, c.displayCurrency), currency)
+	if err != nil {
+		return PaymentCheckoutResponse{}, err
+	}
+	return decodeValue[PaymentCheckoutResponse](raw)
 }
 
-func (c *Client) GetAccount() (any, error) {
-	return c.get("/api/account", nil)
+func (c *Client) GetAccount() (AccountSummary, error) {
+	raw, err := c.get("/api/account", nil)
+	if err != nil {
+		return AccountSummary{}, err
+	}
+	return decodeValue[AccountSummary](raw)
 }
 
-func (c *Client) GetExchangeRate(from, to string) (any, error) {
-	return c.get("/api/exchange-rate", map[string]string{"from": from, "to": to})
+func (c *Client) GetExchangeRate(from, to string) (ExchangeRateResponse, error) {
+	raw, err := c.get("/api/exchange-rate", map[string]string{"from": from, "to": to})
+	if err != nil {
+		return ExchangeRateResponse{}, err
+	}
+	return decodeValue[ExchangeRateResponse](raw)
 }
 
-func (c *Client) ConvertCurrency(amount float64, from, to string) (any, error) {
-	return c.get("/api/convert", map[string]string{
+func (c *Client) ConvertCurrency(amount float64, from, to string) (ConvertCurrencyResponse, error) {
+	raw, err := c.get("/api/convert", map[string]string{
 		"amount": fmt.Sprintf("%v", amount),
 		"from":   from,
 		"to":     to,
 	})
+	if err != nil {
+		return ConvertCurrencyResponse{}, err
+	}
+	return decodeValue[ConvertCurrencyResponse](raw)
 }
 
-func (c *Client) ListDeliveries(params map[string]string) (any, error) {
-	return c.get("/api/deliveries", params)
+func (c *Client) ListDeliveries(params map[string]string) (ListDeliveriesResponse, error) {
+	raw, err := c.get("/api/deliveries", params)
+	if err != nil {
+		return ListDeliveriesResponse{}, err
+	}
+	return decodeValue[ListDeliveriesResponse](raw)
 }
 
-func (c *Client) GetDelivery(deliveryID, currency string) (any, error) {
-	return c.get("/api/deliveries/"+deliveryID, map[string]string{"currency": pickCurrency(currency, c.displayCurrency)})
+func (c *Client) GetDelivery(deliveryID, currency string) (DeliveryDetail, error) {
+	raw, err := c.get("/api/deliveries/"+deliveryID, map[string]string{"currency": pickCurrency(currency, c.displayCurrency)})
+	if err != nil {
+		return DeliveryDetail{}, err
+	}
+	return decodeValue[DeliveryDetail](raw)
 }
 
 func (c *Client) get(path string, query map[string]string) (any, error) {
@@ -258,18 +341,24 @@ func VerifySignature(rawBody []byte, signatureHeader, apiKey string) bool {
 	return hmac.Equal([]byte(expected), []byte(signatureHeader))
 }
 
-func ParseWebhook(rawBody []byte) (event string, data map[string]any, err error) {
-	var payload struct {
-		Event string         `json:"event"`
-		Data  map[string]any `json:"data"`
-	}
-	if err = json.Unmarshal(rawBody, &payload); err != nil {
-		return "", nil, err
+func ParseWebhook(rawBody []byte) (WebhookEnvelope, error) {
+	var payload WebhookEnvelope
+	if err := json.Unmarshal(rawBody, &payload); err != nil {
+		return WebhookEnvelope{}, err
 	}
 	if payload.Event == "" || payload.Data == nil {
-		return "", nil, errors.New("invalid webhook payload: expected { event, data }")
+		return WebhookEnvelope{}, errors.New("invalid webhook payload: expected { event, data }")
 	}
-	return payload.Event, payload.Data, nil
+	return payload, nil
+}
+
+// ParseWebhookLegacy returns event and data separately for older integrations.
+func ParseWebhookLegacy(rawBody []byte) (string, map[string]any, error) {
+	envelope, err := ParseWebhook(rawBody)
+	if err != nil {
+		return "", nil, err
+	}
+	return envelope.Event, envelope.Data, nil
 }
 
 func withCurrency(body map[string]any, currency, defaultCurrency string) map[string]any {
