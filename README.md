@@ -1,10 +1,29 @@
 # waysdrop-go
 
-Official Waysdrop **Partner API** SDK for Go 1.22+.
+Official Waysdrop SDK for Go 1.22+.
+
+Partner API (`/api/*`), webhook helpers, and **OAuth** (Sign in with Waysdrop). OAuth is in subpackage `github.com/waysdrop/waysdrop-go/oauth`.
 
 ```bash
 go get github.com/waysdrop/waysdrop-go
 ```
+
+## Authentication
+
+API keys are sent as the `api-key` header.
+
+| Key type | Prefix                                        | Default base URL                                                                |
+| -------- | --------------------------------------------- | ------------------------------------------------------------------------------- |
+| Secret   | `wsp_live_` / `wsp_staging_` + 64 hex         | staging → `https://staging-api.waysdrop.com`, live → `https://api.waysdrop.com` |
+| Public   | `wsp_pub_live_` / `wsp_pub_staging_` + 64 hex | same                                                                            |
+
+```go
+typ, _ := waysdrop.InferKeyType("wsp_pub_live_" + strings.Repeat("a", 64)) // "public"
+```
+
+### Public API keys (v1.2+)
+
+Public keys work in the browser on quote/geo and payment routes (configure **allowed origins** in the dashboard). Deliveries, wallet, and packages require the **secret** key on your backend.
 
 ## Client
 
@@ -33,7 +52,7 @@ func main() {
 }
 ```
 
-API keys default to staging (`wsp_staging_` → `https://staging-api.waysdrop.com`) or live (`wsp_live_` → `https://api.waysdrop.com`). Errors are `*waysdrop.Error`.
+Errors are `*waysdrop.Error`.
 
 ---
 
@@ -91,10 +110,13 @@ pricing, err := client.GetPricing(map[string]any{
 
 ### Wallet & payments
 
-| Method                                  | HTTP                          | Returns                          |
-| --------------------------------------- | ----------------------------- | -------------------------------- |
-| `GetWallet(currency)`                   | `GET /api/wallet`             | `MerchantWallet, error`          |
-| `CreatePaymentCheckout(body, currency)` | `POST /api/payments/checkout` | `PaymentCheckoutResponse, error` |
+| Method                                  | HTTP                                            | Returns                          |
+| --------------------------------------- | ----------------------------------------------- | -------------------------------- |
+| `GetWallet(currency)`                   | `GET /api/wallet`                               | `MerchantWallet, error`          |
+| `CreatePaymentCheckout(body, currency)` | `POST /api/payments/checkout`                   | `PaymentCheckoutResponse, error` |
+| `GetPaymentByExternalReference(ref)`    | `GET /api/payments/by-external-reference/{ref}` | `map[string]any, error`          |
+
+Include `externalReference` in checkout / delivery bodies for idempotent reconciliation.
 
 ### FX
 
@@ -123,6 +145,42 @@ fmt.Println(envelope.Event, envelope.Data["trackingId"])
 ```
 
 Use `webhooks_middleware.go` for HTTP middleware integration.
+
+---
+
+## OAuth (Sign in with Waysdrop)
+
+Subpackage: `github.com/waysdrop/waysdrop-go/oauth`. Client IDs: `wdo_live_<32 hex>` / `wdo_staging_<32 hex>`.
+
+| Method                                  | Description          |
+| --------------------------------------- | -------------------- |
+| `GetDiscovery()`                        | OpenID configuration |
+| `BuildAuthorizeURL(scope, state, pkce)` | Authorization URL    |
+| `ExchangeCode(code, codeVerifier)`      | Code → tokens        |
+| `RefreshToken(refreshToken)`            | Refresh access token |
+| `RevokeToken(token)`                    | Revoke token         |
+| `GetUserInfo(accessToken)`              | User profile         |
+
+PKCE: `GeneratePkcePair()`, `GenerateCodeVerifier()`, `GenerateCodeChallenge()`.
+
+```go
+import "github.com/waysdrop/waysdrop-go/oauth"
+
+client, err := oauth.NewClient(oauth.ClientOptions{
+    ClientID:     "wdo_staging_…",
+    ClientSecret: "wdos_…", // confidential apps only
+    RedirectURI:  "https://example.com/oauth/callback",
+})
+pkce, _ := oauth.GeneratePkcePair()
+authorizeURL, _ := client.BuildAuthorizeURL("openid profile email", "csrf", &pkce)
+// Redirect → on callback:
+tokens, err := client.ExchangeCode(code, pkce.CodeVerifier)
+user, err := client.GetUserInfo(tokens.AccessToken)
+```
+
+OAuth responses are raw JSON. Errors are `*oauth.Error`.
+
+See [OAuth docs](https://docs.waysdrop.com/get-started/oauth).
 
 ---
 

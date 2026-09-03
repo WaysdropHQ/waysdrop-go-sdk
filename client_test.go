@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/waysdrop/waysdrop-go"
@@ -37,6 +38,21 @@ func TestValidateAPIKey(t *testing.T) {
 	f := loadFixture(t)
 	if err := waysdrop.ValidateAPIKey(f.APIKey); err != nil {
 		t.Fatal(err)
+	}
+	if err := waysdrop.ValidateAPIKey("wsp_pub_staging_" + strings.Repeat("a", 64)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInferKeyType(t *testing.T) {
+	f := loadFixture(t)
+	typ, err := waysdrop.InferKeyType(f.APIKey)
+	if err != nil || typ != "secret" {
+		t.Fatalf("got %q err=%v", typ, err)
+	}
+	typ, err = waysdrop.InferKeyType("wsp_pub_live_" + strings.Repeat("a", 64))
+	if err != nil || typ != "public" {
+		t.Fatalf("got %q err=%v", typ, err)
 	}
 }
 

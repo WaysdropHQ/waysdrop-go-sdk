@@ -16,7 +16,10 @@ import (
 	"time"
 )
 
-var apiKeyPattern = regexp.MustCompile(`^wsp_(live|staging)_[a-f0-9]{64}$`)
+var (
+	secretKeyPattern = regexp.MustCompile(`^wsp_(live|staging)_[a-f0-9]{64}$`)
+	publicKeyPattern = regexp.MustCompile(`^wsp_pub_(live|staging)_[a-f0-9]{64}$`)
+)
 
 type Error struct {
 	StatusCode int
@@ -73,17 +76,27 @@ func NewClient(opts Options) (*Client, error) {
 }
 
 func ValidateAPIKey(apiKey string) error {
-	if !apiKeyPattern.MatchString(apiKey) {
-		return errors.New("invalid API key format: expected wsp_live_… or wsp_staging_… with 64 hex chars")
+	if !secretKeyPattern.MatchString(apiKey) && !publicKeyPattern.MatchString(apiKey) {
+		return errors.New("invalid API key format: expected wsp_live_/wsp_staging_ or wsp_pub_live_/wsp_pub_staging_ with 64 hex chars")
 	}
 	return nil
 }
 
+func InferKeyType(apiKey string) (string, error) {
+	if publicKeyPattern.MatchString(apiKey) {
+		return "public", nil
+	}
+	if secretKeyPattern.MatchString(apiKey) {
+		return "secret", nil
+	}
+	return "", errors.New("invalid API key format")
+}
+
 func InferBaseURL(apiKey string) string {
-	if strings.HasPrefix(apiKey, "wsp_staging_") {
+	if strings.Contains(apiKey, "_staging_") {
 		return "https://staging-api.waysdrop.com"
 	}
-	if strings.HasPrefix(apiKey, "wsp_live_") {
+	if strings.Contains(apiKey, "_live_") {
 		return "https://api.waysdrop.com"
 	}
 	return "https://staging-api.waysdrop.com"
@@ -247,6 +260,15 @@ func (c *Client) GetDelivery(deliveryID, currency string) (DeliveryDetail, error
 		return DeliveryDetail{}, err
 	}
 	return decodeValue[DeliveryDetail](raw)
+}
+
+func (c *Client) GetPaymentByExternalReference(externalReference string) (map[string]any, error) {
+	path := "/api/payments/by-external-reference/" + url.PathEscape(externalReference)
+	raw, err := c.get(path, nil)
+	if err != nil {
+		return nil, err
+	}
+	return decodeValue[map[string]any](raw)
 }
 
 func (c *Client) get(path string, query map[string]string) (any, error) {
