@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/waysdrop/waysdrop-go/oauth"
+	"github.com/WaysdropHQ/waysdrop-go-sdk/v2/oauth"
 )
 
 type oauthFixture struct {

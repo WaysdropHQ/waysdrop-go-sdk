@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/waysdrop/waysdrop-go"
+	"github.com/WaysdropHQ/waysdrop-go-sdk/v2"
 )
 
 type signatureFixture struct {

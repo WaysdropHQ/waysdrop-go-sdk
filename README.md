@@ -2,10 +2,10 @@
 
 Official Waysdrop SDK for Go 1.22+.
 
-Partner API (`/api/*`), webhook helpers, and **OAuth** (Sign in with Waysdrop). OAuth is in subpackage `github.com/waysdrop/waysdrop-go/oauth`.
+Partner API (`/api/*`), webhook helpers, and **OAuth** (Sign in with Waysdrop). OAuth is in subpackage `github.com/WaysdropHQ/waysdrop-go-sdk/v2/oauth`.
 
 ```bash
-go get github.com/waysdrop/waysdrop-go
+go get github.com/WaysdropHQ/waysdrop-go-sdk/v2
 ```
 
 ## Authentication
@@ -32,7 +32,7 @@ package main
 
 import (
     "log"
-    "github.com/waysdrop/waysdrop-go"
+    "github.com/WaysdropHQ/waysdrop-go-sdk/v2"
 )
 
 func main() {
@@ -150,7 +150,7 @@ Use `webhooks_middleware.go` for HTTP middleware integration.
 
 ## OAuth (Sign in with Waysdrop)
 
-Subpackage: `github.com/waysdrop/waysdrop-go/oauth`. Client IDs: `wdo_live_<32 hex>` / `wdo_staging_<32 hex>`.
+Subpackage: `github.com/WaysdropHQ/waysdrop-go-sdk/v2/oauth`. Client IDs: `wdo_live_<32 hex>` / `wdo_staging_<32 hex>`.
 
 | Method                                  | Description          |
 | --------------------------------------- | -------------------- |
@@ -164,7 +164,7 @@ Subpackage: `github.com/waysdrop/waysdrop-go/oauth`. Client IDs: `wdo_live_<32 h
 PKCE: `GeneratePkcePair()`, `GenerateCodeVerifier()`, `GenerateCodeChallenge()`.
 
 ```go
-import "github.com/waysdrop/waysdrop-go/oauth"
+import "github.com/WaysdropHQ/waysdrop-go-sdk/v2/oauth"
 
 client, err := oauth.NewClient(oauth.ClientOptions{
     ClientID:     "wdo_staging_…",
