@@ -133,6 +133,12 @@ type DeliveryDetail struct {
 	FleetType     *FleetType               `json:"fleetType,omitempty"`
 	P2PDelivery   map[string]interface{}   `json:"p2pDelivery,omitempty"`
 	Courier       map[string]interface{}   `json:"courier,omitempty"`
+	// Engine is V2 or LEGACY (see IsV2). Stops (visiting order), PlanVersion
+	// and Outcome are set only on V2 deliveries.
+	Engine      DeliveryEngine `json:"engine,omitempty"`
+	Stops       []DeliveryStop `json:"stops,omitempty"`
+	PlanVersion *int           `json:"planVersion,omitempty"`
+	Outcome     *DropOutcome   `json:"outcome,omitempty"`
 }
 
 type CreateDeliveryResponse struct {
@@ -207,8 +213,8 @@ type PaginatedMeta struct {
 }
 
 type ListDeliveriesResponse struct {
-	Data []DeliveryDetail `json:"data"`
-	Meta PaginatedMeta    `json:"meta"`
+	Data []DeliveryListItem `json:"data"`
+	Meta PaginatedMeta      `json:"meta"`
 }
 
 type WebhookEnvelope struct {
