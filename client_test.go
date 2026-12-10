@@ -86,3 +86,31 @@ func TestInferBaseURL(t *testing.T) {
 		t.Fatal("staging url mismatch")
 	}
 }
+
+func TestErrorCode(t *testing.T) {
+	err := &waysdrop.Error{StatusCode: 400, Details: map[string]any{"code": "PACKAGE_SIZE_REMOVED", "field": "size"}}
+	if err.Code() != "PACKAGE_SIZE_REMOVED" {
+		t.Fatalf("code = %q", err.Code())
+	}
+	if (&waysdrop.Error{}).Code() != "" {
+		t.Fatal("want empty code without details")
+	}
+}
+
+func TestDeliveryPackageWeightDetail(t *testing.T) {
+	var p waysdrop.DeliveryPackage
+	raw := `{"id":"p1","name":"Rice","quantity":1,"weight":"22.67962","size":"LARGE","weightDetail":{"kg":"22.67962","display":{"value":"50","unit":"lb"}}}`
+	if err := json.Unmarshal([]byte(raw), &p); err != nil {
+		t.Fatal(err)
+	}
+	if p.WeightDetail == nil || p.WeightDetail.Display.Value != "50" || p.WeightDetail.Display.Unit != waysdrop.PackageWeightPound {
+		t.Fatalf("weightDetail = %+v", p.WeightDetail)
+	}
+	body, err := json.Marshal(map[string]any{"name": "Rice", "quantity": 1, "weight": waysdrop.PackageWeightInput{Value: "50", Unit: waysdrop.PackageWeightPound}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(body), `"weight":{"value":"50","unit":"lb"}`) {
+		t.Fatalf("body = %s", body)
+	}
+}

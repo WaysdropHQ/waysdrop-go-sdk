@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased (API 3.0.0)
+
+- **Breaking:** `DeliveryPackage.Size` is removed (the API answers a body carrying `size` with `400 PACKAGE_SIZE_REMOVED`).
+- `PackageWeightInput` / `PackageWeightUnit` for the package body's `weight` (`{value, unit}`, required on create), and `DeliveryPackage.WeightDetail`.
+- `(*Error).Code()`: the API's machine-readable code from `details.code`.
+
 ## 1.2.0
 
 - Public API key validation (`wsp_pub_live_` / `wsp_pub_staging_`)

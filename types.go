@@ -12,20 +12,20 @@ type DisplayMoney struct {
 }
 
 type DistanceInfo struct {
-	DistanceKm  float64 `json:"distanceKm"`
-	EtaSeconds  float64 `json:"etaSeconds"`
+	DistanceKm float64 `json:"distanceKm"`
+	EtaSeconds float64 `json:"etaSeconds"`
 }
 
 type GeoLocation struct {
-	ID           string  `json:"id,omitempty"`
-	AddressLine1 string  `json:"addressLine1,omitempty"`
-	LgaOrCity    string  `json:"lgaOrCity,omitempty"`
-	State        string  `json:"state,omitempty"`
-	Country      string  `json:"country,omitempty"`
-	CountryCode  string  `json:"countryCode,omitempty"`
-	Lat          float64 `json:"lat,omitempty"`
-	Lon          float64 `json:"lon,omitempty"`
-	GooglePlaceID string `json:"googlePlaceId,omitempty"`
+	ID            string  `json:"id,omitempty"`
+	AddressLine1  string  `json:"addressLine1,omitempty"`
+	LgaOrCity     string  `json:"lgaOrCity,omitempty"`
+	State         string  `json:"state,omitempty"`
+	Country       string  `json:"country,omitempty"`
+	CountryCode   string  `json:"countryCode,omitempty"`
+	Lat           float64 `json:"lat,omitempty"`
+	Lon           float64 `json:"lon,omitempty"`
+	GooglePlaceID string  `json:"googlePlaceId,omitempty"`
 }
 
 type CountryLocation struct {
@@ -47,13 +47,13 @@ type StateLocation struct {
 
 type CityLocation struct {
 	LocationID  string  `json:"locationId,omitempty"`
-	Value     string  `json:"value"`
-	Country   string  `json:"country"`
-	CountryCode string `json:"countryCode"`
-	Lat       float64 `json:"lat,omitempty"`
-	Lon       float64 `json:"lon,omitempty"`
-	LgaOrCity string  `json:"lgaOrCity,omitempty"`
-	State     string  `json:"state,omitempty"`
+	Value       string  `json:"value"`
+	Country     string  `json:"country"`
+	CountryCode string  `json:"countryCode"`
+	Lat         float64 `json:"lat,omitempty"`
+	Lon         float64 `json:"lon,omitempty"`
+	LgaOrCity   string  `json:"lgaOrCity,omitempty"`
+	State       string  `json:"state,omitempty"`
 }
 
 type FleetType struct {
@@ -76,14 +76,43 @@ type PricingResponse struct {
 	Costs     map[string]interface{} `json:"costs"`
 }
 
+// PackageWeightUnit is a package weight unit: 1 t = 1000 kg; 1 l counts as 0.98 kg.
+type PackageWeightUnit string
+
+const (
+	PackageWeightKg    PackageWeightUnit = "kg"
+	PackageWeightGram  PackageWeightUnit = "g"
+	PackageWeightPound PackageWeightUnit = "lb"
+	PackageWeightTonne PackageWeightUnit = "t"
+	PackageWeightLitre PackageWeightUnit = "l"
+)
+
+// PackageWeightInput is one unit's weight as stated, for the "weight" key of a
+// CreateOrUpdatePackage body (required on create). Value is a decimal string
+// above 0 with at most 5 decimal places. Package size was removed in API 3.0.0:
+// a body carrying "size" is 400 PACKAGE_SIZE_REMOVED.
+type PackageWeightInput struct {
+	Value string            `json:"value"`
+	Unit  PackageWeightUnit `json:"unit"`
+}
+
+// PackageWeightDetail is the weight as entered; kg (an estimate) when no unit was stored.
+type PackageWeightDetail struct {
+	Kg      string `json:"kg"`
+	Display struct {
+		Value string            `json:"value"`
+		Unit  PackageWeightUnit `json:"unit"`
+	} `json:"display"`
+}
+
 type DeliveryPackage struct {
-	ID        string       `json:"id"`
-	Name      string       `json:"name"`
-	Quantity  int          `json:"quantity"`
-	Weight    interface{}  `json:"weight"`
-	Value     interface{}  `json:"value"`
-	Size      string       `json:"size"`
-	ValueDisplay *DisplayMoney `json:"valueDisplay,omitempty"`
+	ID           string               `json:"id"`
+	Name         string               `json:"name"`
+	Quantity     int                  `json:"quantity"`
+	Weight       interface{}          `json:"weight"` // stored kg
+	WeightDetail *PackageWeightDetail `json:"weightDetail,omitempty"`
+	Value        interface{}          `json:"value"`
+	ValueDisplay *DisplayMoney        `json:"valueDisplay,omitempty"`
 }
 
 type DeliverySummary struct {
@@ -107,18 +136,18 @@ type DeliveryDetail struct {
 }
 
 type CreateDeliveryResponse struct {
-	ID          string                 `json:"id"`
-	Status      string                 `json:"status"`
-	TotalWeight interface{}            `json:"totalWeight,omitempty"`
-	TotalValue  interface{}            `json:"totalValue,omitempty"`
-	DeliveryID  string                 `json:"deliveryId,omitempty"`
-	Delivery    *DeliverySummary       `json:"delivery,omitempty"`
-	Processor   string                 `json:"processor,omitempty"`
-	Reference   string                 `json:"reference,omitempty"`
-	ChargeCurrency string              `json:"charge_currency,omitempty"`
-	ChargeAmount   float64             `json:"charge_amount,omitempty"`
-	AuthorizationURL string            `json:"authorization_url,omitempty"`
-	CheckoutURL      string            `json:"checkout_url,omitempty"`
+	ID               string           `json:"id"`
+	Status           string           `json:"status"`
+	TotalWeight      interface{}      `json:"totalWeight,omitempty"`
+	TotalValue       interface{}      `json:"totalValue,omitempty"`
+	DeliveryID       string           `json:"deliveryId,omitempty"`
+	Delivery         *DeliverySummary `json:"delivery,omitempty"`
+	Processor        string           `json:"processor,omitempty"`
+	Reference        string           `json:"reference,omitempty"`
+	ChargeCurrency   string           `json:"charge_currency,omitempty"`
+	ChargeAmount     float64          `json:"charge_amount,omitempty"`
+	AuthorizationURL string           `json:"authorization_url,omitempty"`
+	CheckoutURL      string           `json:"checkout_url,omitempty"`
 }
 
 type CancelDeliveryResponse struct {
@@ -126,9 +155,9 @@ type CancelDeliveryResponse struct {
 }
 
 type MerchantWallet struct {
-	ID           string        `json:"id"`
-	CurrencyCode string        `json:"currencyCode"`
-	Balance      string        `json:"balance"`
+	ID             string        `json:"id"`
+	CurrencyCode   string        `json:"currencyCode"`
+	Balance        string        `json:"balance"`
 	BalanceDisplay *DisplayMoney `json:"balanceDisplay,omitempty"`
 }
 
