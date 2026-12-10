@@ -23,6 +23,7 @@ var MultiStopErrorStatus = map[string]int{
 	"QUOTE_NOT_FOUND":                  404,
 	"QUOTE_CONSUMED":                   409,
 	"QUOTE_STALE":                      409,
+	"CHECKOUT_LINK_UNAVAILABLE":        409,
 	"IDEMPOTENCY_KEY_REUSED":           409,
 	"IDEMPOTENCY_REQUEST_IN_PROGRESS":  409,
 	"IDEMPOTENCY_RESPONSE_UNAVAILABLE": 409,

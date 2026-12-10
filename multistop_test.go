@@ -512,7 +512,7 @@ func TestRetryAfterHTTPDateIsIgnored(t *testing.T) {
 }
 
 func TestEveryMultiStopCodeSurfaces(t *testing.T) {
-	if len(waysdrop.MultiStopErrorStatus) != 31 {
+	if len(waysdrop.MultiStopErrorStatus) != 32 {
 		t.Fatalf("table has %d codes", len(waysdrop.MultiStopErrorStatus))
 	}
 	codes := make([]string, 0, len(waysdrop.MultiStopErrorStatus))
