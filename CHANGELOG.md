@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.0 (API 3.0.0)
+
+- **Multi-stop deliveries:** `QuoteMultiStopDelivery(body)` (`POST /api/deliveries/quote`) and `CreateMultiStopDelivery(body, CreateMultiStopDeliveryOptions{IdempotencyKey, Currency})` (`POST /api/deliveries`, `Idempotency-Key` required and checked before any request). Strict request types: a quote **or** stops (`NewCreateFromQuote` / `NewCreateFromStops`), `WALLET` with `WalletCurrency` or `CHECKOUT` with `CallbackURL` (`WalletPayment` / `CheckoutPayment`), `SCHEDULED` only with a `Slot`, and a `CourierChoice` that requires each mode's id (`MarshalJSON` errors before any request).
+- **Typed errors:** `RecipientPhoneRequiredError` (422 `RECIPIENT_PHONE_REQUIRED`, with `Field()`, `Reason()` and `DropoffIndex`; `errors.As` matches it and `*Error`), `MultiStopErrorStatus`, `IsCode(err, code)`, and `(*Error).Field()`, `.Reason()` and `.RetryAfter` (from `Retry-After`).
+- **Money:** `MoneyWire` / `MoneyInput` in integer minor units (strings), with `ParseMinorUnits` (to `*big.Int`) and `MinorUnits` / `MinorUnitsInt64`.
+- **Reads:** `DeliveryDetail` gains `Engine`, and on `V2` `Stops` (`DeliveryStop`, the same object as `delivery.stop.*` webhooks), `PlanVersion` and `Outcome` (`IsV2()`). **Breaking:** `ListDeliveriesResponse.Data` is now `[]DeliveryListItem` (the summary the API returns, with `Engine` and `StopCount`); it was typed as `[]DeliveryDetail`. `GetDelivery` percent-encodes the id.
+- **Type fixes to match the server:** `DeliveryType` is `P2P | ORDER | ERRAND`; `RouteType` is the server's enum (`INTER_CITY`, `INTER_STATE`, `INTER_REGION`, `INTER_COUNTRY`, `INTER_CONTINENT`); `DeliveryStatus` has the server's thirteen values. The constants are new; the existing string fields keep their type.
+
 ## 2.0.0 (API 3.0.0)
 
 - **Breaking:** the module path is now `github.com/WaysdropHQ/waysdrop-go-sdk/v2` (Go semantic import versioning; it also matches the repository, which the old `github.com/waysdrop/waysdrop-go` path did not). Update imports to `github.com/WaysdropHQ/waysdrop-go-sdk/v2` and `.../v2/oauth`.

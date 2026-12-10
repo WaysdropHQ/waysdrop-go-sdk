@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -27,6 +28,9 @@ type Error struct {
 	Details    map[string]any
 	Quota      map[string]any
 	Path       string
+	// RetryAfter is the Retry-After response header (429, 409
+	// IDEMPOTENCY_REQUEST_IN_PROGRESS) when it is delta-seconds; 0 otherwise.
+	RetryAfter time.Duration
 }
 
 func (e *Error) Error() string {
@@ -38,6 +42,20 @@ func (e *Error) Error() string {
 func (e *Error) Code() string {
 	code, _ := e.Details["code"].(string)
 	return code
+}
+
+// Field is details.field, the request field at fault (for example
+// dropoffs[2].recipient.phone), or "" when none was sent.
+func (e *Error) Field() string {
+	field, _ := e.Details["field"].(string)
+	return field
+}
+
+// Reason is details.reason, a finer machine reason (for example
+// DROP_CODE_UNREACHABLE or COURIERS_DIFFER), or "" when none was sent.
+func (e *Error) Reason() string {
+	reason, _ := e.Details["reason"].(string)
+	return reason
 }
 
 type Client struct {
@@ -197,7 +215,7 @@ func (c *Client) CreateOrUpdatePackage(body map[string]any, currency string) (De
 }
 
 func (c *Client) DeletePackage(packageID string) error {
-	_, err := c.request("DELETE", "/api/package/"+packageID, nil, "", nil)
+	_, err := c.request("DELETE", "/api/package/"+packageID, nil, "", nil, nil)
 	return err
 }
 
@@ -243,7 +261,7 @@ func (c *Client) GetExchangeRate(from, to string) (ExchangeRateResponse, error) 
 
 func (c *Client) ConvertCurrency(amount float64, from, to string) (ConvertCurrencyResponse, error) {
 	raw, err := c.get("/api/convert", map[string]string{
-		"amount": fmt.Sprintf("%v", amount),
+		"amount": strconv.FormatFloat(amount, 'f', -1, 64),
 		"from":   from,
 		"to":     to,
 	})
@@ -262,7 +280,7 @@ func (c *Client) ListDeliveries(params map[string]string) (ListDeliveriesRespons
 }
 
 func (c *Client) GetDelivery(deliveryID, currency string) (DeliveryDetail, error) {
-	raw, err := c.get("/api/deliveries/"+deliveryID, map[string]string{"currency": pickCurrency(currency, c.displayCurrency)})
+	raw, err := c.get("/api/deliveries/"+url.PathEscape(deliveryID), map[string]string{"currency": pickCurrency(currency, c.displayCurrency)})
 	if err != nil {
 		return DeliveryDetail{}, err
 	}
@@ -279,7 +297,7 @@ func (c *Client) GetPaymentByExternalReference(externalReference string) (map[st
 }
 
 func (c *Client) get(path string, query map[string]string) (any, error) {
-	return c.request("GET", path, nil, "", query)
+	return c.request("GET", path, nil, "", query, nil)
 }
 
 func (c *Client) post(path string, body map[string]any, currency string) (any, error) {
@@ -287,10 +305,17 @@ func (c *Client) post(path string, body map[string]any, currency string) (any, e
 	if cur := pickCurrency(currency, c.displayCurrency); cur != "" {
 		q["currency"] = cur
 	}
-	return c.request("POST", path, body, currency, q)
+	// A nil map must stay "no body", not become a typed-nil `any` that marshals to null.
+	var reqBody any
+	if body != nil {
+		reqBody = body
+	}
+	return c.request("POST", path, reqBody, currency, q, nil)
 }
 
-func (c *Client) request(method, path string, body map[string]any, currency string, query map[string]string) (any, error) {
+// request sends one call. extraHeaders are set before api-key and Accept, so a
+// caller can never override auth.
+func (c *Client) request(method, path string, body any, currency string, query map[string]string, extraHeaders map[string]string) (any, error) {
 	u, _ := url.Parse(c.baseURL + path)
 	if len(query) > 0 {
 		q := u.Query()
@@ -304,13 +329,19 @@ func (c *Client) request(method, path string, body map[string]any, currency stri
 
 	var reqBody io.Reader
 	if body != nil {
-		b, _ := json.Marshal(body)
+		b, err := json.Marshal(body)
+		if err != nil {
+			return nil, err
+		}
 		reqBody = bytes.NewReader(b)
 	}
 
 	req, err := http.NewRequest(method, u.String(), reqBody)
 	if err != nil {
 		return nil, err
+	}
+	for k, v := range extraHeaders {
+		req.Header.Set(k, v)
 	}
 	req.Header.Set("api-key", c.apiKey)
 	req.Header.Set("Accept", "application/json")
@@ -349,7 +380,14 @@ func (c *Client) request(method, path string, body map[string]any, currency stri
 		details, _ := parsed["details"].(map[string]any)
 		quota, _ := parsed["quota"].(map[string]any)
 		pathVal, _ := parsed["path"].(string)
-		return nil, &Error{StatusCode: statusCode, Message: msg, Details: details, Quota: quota, Path: pathVal}
+		return nil, newAPIError(&Error{
+			StatusCode: statusCode,
+			Message:    msg,
+			Details:    details,
+			Quota:      quota,
+			Path:       pathVal,
+			RetryAfter: parseRetryAfter(resp.Header.Get("Retry-After")),
+		})
 	}
 
 	if success, ok := parsed["success"].(bool); ok && success {

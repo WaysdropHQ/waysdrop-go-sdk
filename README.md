@@ -52,7 +52,26 @@ func main() {
 }
 ```
 
-Errors are `*waysdrop.Error`.
+Errors are `*waysdrop.Error`. `RECIPIENT_PHONE_REQUIRED` is a `*waysdrop.RecipientPhoneRequiredError`; `errors.As` matches it and `*waysdrop.Error`.
+
+```go
+_, err := client.CreateMultiStopDelivery(body, waysdrop.CreateMultiStopDeliveryOptions{IdempotencyKey: key})
+
+var phone *waysdrop.RecipientPhoneRequiredError
+var apiErr *waysdrop.Error
+switch {
+case errors.As(err, &phone):
+    log.Printf("add a phone to drop-off %d (%s)", phone.DropoffIndex, phone.Field())
+case waysdrop.IsCode(err, "INSUFFICIENT_FUNDS"):
+    // Top up the merchant wallet; nothing was charged.
+case waysdrop.IsCode(err, "IDEMPOTENCY_REQUEST_IN_PROGRESS"):
+    // Retry the same call, with the same key, after apiErr.RetryAfter.
+case errors.As(err, &apiErr):
+    log.Println(apiErr.StatusCode, apiErr.Code(), apiErr.Field(), apiErr.Reason(), apiErr.Message)
+}
+```
+
+`Code()` is `details.code` (`waysdrop.MultiStopErrorStatus` lists the multi-stop codes with their status), `Field()` and `Reason()` are `details.field` and `details.reason`, and `RetryAfter` comes from `Retry-After` (0 when absent). New codes can appear: fall back on `StatusCode`.
 
 ---
 
@@ -107,6 +126,84 @@ pricing, err := client.GetPricing(map[string]any{
 | `CancelDeliveryRequest(deliveryID)`        | `POST /api/request/:id/cancel` | `CancelDeliveryResponse, error` |
 | `ListDeliveries(params map[string]string)` | `GET /api/deliveries`          | `ListDeliveriesResponse, error` |
 | `GetDelivery(deliveryID, currency)`        | `GET /api/deliveries/:id`      | `DeliveryDetail, error`         |
+
+### Multi-stop deliveries
+
+Up to 10 pickups and 20 drop-offs (21 stops) as **one delivery for one courier**. Quote first (free), then book the quote, or book the stops directly. Secret key only.
+
+| Method                                                    | HTTP                         | Returns                          |
+| --------------------------------------------------------- | ---------------------------- | -------------------------------- |
+| `QuoteMultiStopDelivery(body)`                            | `POST /api/deliveries/quote` | `MultiStopQuote, error`          |
+| `CreateMultiStopDelivery(body, CreateMultiStopDeliveryOptions{IdempotencyKey, Currency})` | `POST /api/deliveries` | `MultiStopDeliveryResult, error` |
+
+```go
+// 1. Packages carry their weight: {value, unit} with kg, g, lb, t or l.
+shoes, _ := client.CreateOrUpdatePackage(map[string]any{
+    "name": "Shoes", "quantity": 1, "weight": waysdrop.PackageWeightInput{Value: "1.2", Unit: waysdrop.PackageWeightKg},
+}, "")
+rice, _ := client.CreateOrUpdatePackage(map[string]any{
+    "name": "Rice", "quantity": 2, "weight": waysdrop.PackageWeightInput{Value: "25", Unit: waysdrop.PackageWeightKg},
+}, "")
+
+// 2. Quote: refs name your pickups and packages; each package is collected once and delivered once.
+// Collect NGN 15,000.00 for the goods before handing over.
+cod, _ := waysdrop.MinorUnitsInt64(1_500_000, "NGN")
+quote, err := client.QuoteMultiStopDelivery(waysdrop.DeliveryStopsRequest{
+    Pickups: []waysdrop.PickupInput{{
+        Ref:     "shop",
+        Address: waysdrop.StopAddressInput{Address: "12 Allen Avenue, Ikeja, Lagos"},
+        Packages: []waysdrop.PickupPackageInput{
+            {Ref: "shoes", PackageID: shoes.ID},
+            {Ref: "rice", PackageID: rice.ID},
+        },
+    }},
+    Dropoffs: []waysdrop.DropoffInput{
+        {
+            Address:     waysdrop.StopAddressInput{Address: "45 Admiralty Way, Lekki, Lagos"},
+            Recipient:   &waysdrop.RecipientContact{Name: "Ada Obi", Phone: "+2348000000000"},
+            PackageRefs: []string{"shoes"},
+        },
+        {
+            Address:       waysdrop.StopAddressInput{Address: "7 Awolowo Road, Ikoyi, Lagos"},
+            Recipient:     &waysdrop.RecipientContact{Name: "Tunde Bello", Phone: "+2348000000001"},
+            PackageRefs:   []string{"rice"},
+            PayOnDelivery: &waysdrop.DropoffPayOnDeliveryInput{Amount: cod},
+        },
+    },
+})
+if err != nil {
+    log.Fatal(err)
+}
+total, _ := waysdrop.ParseMinorUnits(quote.Total) // *big.Int, 750000: integer minor units
+
+// 3. Book it within 15 minutes. One idempotency key per booking; reuse it on every retry.
+body := waysdrop.NewCreateFromQuote(quote.QuoteID, waysdrop.WalletPayment(""))
+body.ExternalReference = "order-48291"
+booked, err := client.CreateMultiStopDelivery(body, waysdrop.CreateMultiStopDeliveryOptions{IdempotencyKey: uuid.NewString()})
+var phone *waysdrop.RecipientPhoneRequiredError
+if errors.As(err, &phone) {
+    // A drop-off needs its delivery code but has no phone: phone.Field(), phone.DropoffIndex
+} else if err != nil {
+    log.Fatal(err)
+}
+if booked.Payment != nil && booked.Payment.Status == waysdrop.MultiStopPaymentPending {
+    // CHECKOUT: send your customer to *booked.Payment.CheckoutURL
+}
+delivery, _ := client.GetDelivery(booked.Delivery.ID, "")
+if delivery.IsV2() {
+    for _, stop := range delivery.Stops {
+        fmt.Println(stop.Kind, stop.Status)
+    }
+}
+```
+
+(`uuid` is any UUID source you already use; the key only has to match `^[A-Za-z0-9_.:-]{1,255}$`.)
+
+- **Either/or:** send `QuoteID` (the price you were quoted) **or** `Stops` (priced now): `NewCreateFromQuote` and `NewCreateFromStops` build one, and `MarshalJSON` refuses both or neither. It also refuses a stop option beside a `QuoteID`, `CallbackURL` with `WALLET` (`WalletPayment` / `CheckoutPayment`), a `SCHEDULED` time without a `Slot`, and a `CourierChoice` without the id its mode needs, all before any request.
+- **Delivery codes:** each drop-off completes with its recipient's code, so each needs `Recipient.Phone` (or `Address.ContactPhone`). `RequireDeliveryProofCode` false turns codes off, except when any drop-off has `PayOnDelivery`. Otherwise the create is a 422 `RecipientPhoneRequiredError`. The quote checks only pay-on-delivery drops, because the code setting comes with the create.
+- **One courier:** drop-offs with a different `FleetTypeID`, timing or `Courier` are 400 `STOPS_INVALID_INPUT` (`Reason()`: `VEHICLES_DIFFER`, `TIMING` or `COURIERS_DIFFER`). Book them as separate deliveries.
+- **Money** is `MoneyWire` (`AmountMinor` is an integer string). Use `ParseMinorUnits` and `MinorUnits` / `MinorUnitsInt64`; never parse it as a float.
+- **Reads:** a `V2` `DeliveryDetail` (`IsV2()`) has `Stops` (visiting order), `PlanVersion` and `Outcome` (`ALL`, `SOME` or `NONE` of the drop-offs completed, once delivered). `ListDeliveries` items (`DeliveryListItem`) have `Engine` and `StopCount`.
 
 ### Wallet & payments
 
