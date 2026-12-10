@@ -751,3 +751,20 @@ func TestCourierChoiceWritesOnlyItsModeKey(t *testing.T) {
 		}
 	}
 }
+
+func TestConvertCurrencySendsTheAmountWithoutExponent(t *testing.T) {
+	s := newStub(t, 200, ok(obj{"from": "NGN", "to": "USD", "amount": 1e21, "convertedAmount": 1, "rate": 1}), nil)
+	if _, err := s.client(t, "").ConvertCurrency(1e21, "NGN", "USD"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(s.calls[0].URI, "amount=1000000000000000000000&") {
+		t.Fatalf("uri = %s", s.calls[0].URI)
+	}
+	s = newStub(t, 200, ok(obj{"from": "NGN", "to": "USD", "amount": 12.5, "convertedAmount": 1, "rate": 1}), nil)
+	if _, err := s.client(t, "").ConvertCurrency(12.5, "NGN", "USD"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(s.calls[0].URI, "amount=12.5&") {
+		t.Fatalf("uri = %s", s.calls[0].URI)
+	}
+}

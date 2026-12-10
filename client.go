@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -260,7 +261,7 @@ func (c *Client) GetExchangeRate(from, to string) (ExchangeRateResponse, error) 
 
 func (c *Client) ConvertCurrency(amount float64, from, to string) (ConvertCurrencyResponse, error) {
 	raw, err := c.get("/api/convert", map[string]string{
-		"amount": fmt.Sprintf("%v", amount),
+		"amount": strconv.FormatFloat(amount, 'f', -1, 64),
 		"from":   from,
 		"to":     to,
 	})
