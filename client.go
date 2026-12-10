@@ -33,6 +33,13 @@ func (e *Error) Error() string {
 	return fmt.Sprintf("waysdrop: %s (status %d)", e.Message, e.StatusCode)
 }
 
+// Code is the API's machine-readable code from details.code (for example
+// PACKAGE_SIZE_REMOVED), or "" when none was sent.
+func (e *Error) Code() string {
+	code, _ := e.Details["code"].(string)
+	return code
+}
+
 type Client struct {
 	apiKey          string
 	baseURL         string
