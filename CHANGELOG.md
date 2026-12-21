@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.3.0 (unreleased)
+
+- **Webhooks v2 verification.** `VerifyWebhookV2(rawBody, header, secrets, opts)` checks the `Waysdrop-Signature` header (`t=<unix s>,v1=<hex>[,v1=…]`, HMAC-SHA256 over `t + "." + rawBody`) in constant time (`hmac.Equal`), accepts any `v1` against any of your secrets (rotation), and refuses a timestamp more than 300 s (default) from now. `ConstructWebhookEventV2` does the same and returns the parsed `*WebhookEventV2`.
+- `WebhookSignatureError` with `Reason`: `ReasonMissingHeader`, `ReasonNoSecrets`, `ReasonMalformedHeader`, `ReasonTimestampOutOfTolerance`, `ReasonSignatureMismatch` or `ReasonInvalidJSON` (the spec's six codes), and `IsWebhookSignatureError(err, reason)`.
+- Tested against the spec vectors (`fixtures/webhooks/v2/signature.json`) and vectors made with the server's own signer. The legacy `VerifySignature` (`x-waysdrop-signature`) is unchanged.
+
 ## 2.2.0 (API 3.1.0)
 
 - **Storefront API** as `client.Storefront`, grouped as `Catalogue` (stores, branches, products, offers, product sync), `Stock` (read, and set with `Expected`), `Shoppers` (sign-in code, verify, `Me`), `Orders` (quote, create, get) and `Returns` (get, quote, book). Types for every request, response and row result. Request shapes that name exactly one thing are built with constructors (`StockBySKU` / `StockByVariantID` / `StockByProductID`, `BagItemVariant` / `BagItemProduct`, `StorefrontDeliveryNow` / `StorefrontScheduledDelivery` / `StorefrontPickup`, `StorefrontPhone` / `StorefrontEmail`) and an invalid one fails before any request.

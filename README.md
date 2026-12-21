@@ -317,6 +317,55 @@ fmt.Println(envelope.Event, envelope.Data["trackingId"])
 
 Use `webhooks_middleware.go` for HTTP middleware integration.
 
+### Webhooks v2
+
+An endpoint sends one of two formats. **v2** endpoints (managed under `/v2/webhooks/*`) carry a `Waysdrop-Signature` header and are verified with `VerifyWebhookV2` / `ConstructWebhookEventV2`. **Legacy** endpoints carry `x-waysdrop-signature` and use `VerifySignature` (above, unchanged). **Always verify the raw request body**: re-serializing JSON breaks the signature.
+
+| Function                                                                                          | Description                                                                      |
+| ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `VerifyWebhookV2(rawBody []byte, header string, secrets []string, opts *VerifyWebhookV2Options) error` | `nil` only if a signature matches and `t` is fresh; else `*WebhookSignatureError` |
+| `ConstructWebhookEventV2(rawBody, header, secrets, opts) (*WebhookEventV2, error)`                | The same check, then the parsed event                                            |
+| `IsWebhookSignatureError(err, reason)`                                                            | Whether `err` is a `*WebhookSignatureError` with this reason                     |
+
+Header: `Waysdrop-Signature: t=<unix seconds>,v1=<hex>[,v1=<hex>]`, where each `v1` is lowercase hex `HMAC-SHA256(key = your endpoint secret "whsec_…", message = t + "." + rawBody)`. The timestamp is inside the MAC, so a captured request cannot be replayed once it is older than the tolerance (default 300 s either way: `opts.ToleranceSeconds`, a `*int64`; `opts.Now` returns unix **seconds**, for tests). A negative tolerance returns a plain error, never a pass.
+
+**Secret rotation.** After a rotate, Waysdrop signs with the new and the previous secret (one `v1` each) until the previous one expires. Configure both during the window: `[]string{current, previous}`. Empty entries are skipped.
+
+`WebhookSignatureError.Reason`, in the order the checks run: `ReasonMissingHeader`, `ReasonNoSecrets`, `ReasonMalformedHeader`, `ReasonTimestampOutOfTolerance`, `ReasonSignatureMismatch`, `ReasonInvalidJSON` (only from `ConstructWebhookEventV2`); the strings are `MISSING_HEADER` and so on. Messages never include the body, the header or a secret. Every secret is compared with every signature in constant time.
+
+```go
+func handler(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	event, err := waysdrop.ConstructWebhookEventV2(
+		body,
+		r.Header.Get(waysdrop.WebhookV2SignatureHeader),
+		[]string{os.Getenv("WAYSDROP_WEBHOOK_SECRET"), os.Getenv("WAYSDROP_WEBHOOK_SECRET_PREVIOUS")},
+		nil,
+	)
+	var sigErr *waysdrop.WebhookSignatureError
+	if errors.As(err, &sigErr) {
+		http.Error(w, string(sigErr.Reason), http.StatusBadRequest)
+		return
+	}
+	if err != nil {
+		http.Error(w, "server error", http.StatusInternalServerError)
+		return
+	}
+	// Delivery is at least once: skip an event.ID you already handled.
+	switch event.Type {
+	case "delivery.collected":
+		// event.Data holds {"object": {...}}
+	default:
+		// new types are added over time
+	}
+	w.WriteHeader(http.StatusOK)
+}
+```
+
 ---
 
 ## OAuth (Sign in with Waysdrop)
