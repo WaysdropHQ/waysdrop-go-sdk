@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (API 3.1.0)
+## 2.2.0 (API 3.1.0)
 
 - **Storefront API** as `client.Storefront`, grouped as `Catalogue` (stores, branches, products, offers, product sync), `Stock` (read, and set with `Expected`), `Shoppers` (sign-in code, verify, `Me`), `Orders` (quote, create, get) and `Returns` (get, quote, book). Types for every request, response and row result. Request shapes that name exactly one thing are built with constructors (`StockBySKU` / `StockByVariantID` / `StockByProductID`, `BagItemVariant` / `BagItemProduct`, `StorefrontDeliveryNow` / `StorefrontScheduledDelivery` / `StorefrontPickup`, `StorefrontPhone` / `StorefrontEmail`) and an invalid one fails before any request.
 - The shopper token is passed per call (`StorefrontCallOptions{ShopperToken}`, sent as `X-Shopper-Token`); routes that need it fail without one, before any request. `Stock.Set`, `Catalogue.SyncProducts`, `Orders.Create` and `Returns.Book` need an `IdempotencyKey`, checked the same way.
