@@ -217,7 +217,8 @@ func (s *StorefrontCatalogue) GetProduct(storeID, idOrSlug, currency string) (St
 	return storefrontSend[StorefrontProduct](s.c, "GET", withQuery(storePath(storeID, "/products/"+url.PathEscape(idOrSlug)), v), nil, nil)
 }
 
-// ListOffers lists live offers that checkout applies by itself (GET .../offers). params may be nil.
+// ListOffers lists live offers that checkout applies by itself and the store pays for
+// (GET .../offers), audiences EVERYONE and PAST_BUYERS only. params may be nil.
 // 403 STORE_NOT_TRADING as GetStore.
 func (s *StorefrontCatalogue) ListOffers(storeID string, params *StorefrontListOffersParams) (StorefrontPage[StorefrontOffer], error) {
 	v := url.Values{}
