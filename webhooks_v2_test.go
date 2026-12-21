@@ -251,6 +251,11 @@ func TestWebhookV2_MalformedHeaders(t *testing.T) {
 		fmt.Sprintf("t=%d,v1=%s", whT, strings.ToUpper(whSig1)),
 		fmt.Sprintf("t=%d,v1=%s", whT, strings.Repeat("z", 64)),
 		fmt.Sprintf("t=%d,v1=%s,", whT, whSig1) + strings.Repeat("x", 1024),
+		fmt.Sprintf("t=%d\n,v1=%s", whT, whSig1),
+		fmt.Sprintf("t=%d,v1=%s\n", whT, whSig1),
+		fmt.Sprintf("t=%d,v1=%s,x=\u00e9", whT, whSig1),                            // non-ASCII byte
+		fmt.Sprintf("t=%d,v1=%s,x=%s", whT, whSig1, strings.Repeat("\u00e9", 300)), // over 1024 bytes
+		fmt.Sprintf("t=\u0661\u0662,v1=%s", whSig1),                                // Arabic-Indic digits
 	}
 	for _, h := range cases {
 		whWant(t, h, whVerify(whBody, h, []string{whS1}, whAt(whT)), "MALFORMED_HEADER")
@@ -348,7 +353,7 @@ func TestWebhookV2_ConstructReturnsParsedEvent(t *testing.T) {
 }
 
 func TestWebhookV2_ConstructSignedButNotJSON(t *testing.T) {
-	for _, body := range []string{"not json", "", "{", `{"id":"e"} x`, "\uFEFF{}"} {
+	for _, body := range []string{"not json", "", "{", `{"id":"e"} x`, "\uFEFF{}", "{\"id\":\"\xff\"}", `{"sequence":NaN}`} {
 		header := whSign([]string{whS1}, fmt.Sprint(whT), []byte(body))
 		_, err := waysdrop.ConstructWebhookEventV2([]byte(body), header, []string{whS1}, whAt(whT))
 		whWant(t, fmt.Sprintf("%q", body), whOutcome(err), "INVALID_JSON")

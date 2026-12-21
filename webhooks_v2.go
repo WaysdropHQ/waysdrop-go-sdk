@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Webhooks v2 signature verification. The header is
@@ -95,6 +96,15 @@ func isASCIIDigits(s string) bool {
 	return s != ""
 }
 
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
+}
+
 // decodeV1 returns the 32 bytes of a v1 value that is exactly 64 lowercase hex.
 func decodeV1(s string) ([]byte, bool) {
 	if len(s) != 2*webhookV2SignatureLen {
@@ -113,11 +123,11 @@ func decodeV1(s string) ([]byte, bool) {
 // parseWebhookV2Header reads t=<1-12 digits>,v1=<64 lowercase hex>[,v1=...].
 // Unknown keys (a future v2=) and v1 values that are not 64 lowercase hex are
 // skipped; at most the first 8 usable v1 values are kept. Nothing is trimmed.
-// A part without a key, a repeated or bad t, no t, or no usable v1 is
-// malformed. O(header length), bounded by 1024.
+// A header over 1024 bytes or with any non-ASCII byte, a part without a key, a
+// repeated or bad t, no t, or no usable v1 is malformed. O(header length).
 func parseWebhookV2Header(header string) (webhookV2Header, error) {
 	malformed := &WebhookSignatureError{Reason: ReasonMalformedHeader}
-	if len([]rune(header)) > webhookV2MaxHeaderLength {
+	if len(header) > webhookV2MaxHeaderLength || !isASCII(header) {
 		return webhookV2Header{}, malformed
 	}
 	var out webhookV2Header
@@ -254,8 +264,9 @@ func ConstructWebhookEventV2(rawBody []byte, header string, secrets []string, op
 	if err := VerifyWebhookV2(rawBody, header, secrets, opts); err != nil {
 		return nil, err
 	}
+	// encoding/json replaces invalid UTF-8 instead of failing, so check it first.
 	var event WebhookEventV2
-	if err := json.Unmarshal(rawBody, &event); err != nil {
+	if !utf8.Valid(rawBody) || json.Unmarshal(rawBody, &event) != nil {
 		return nil, &WebhookSignatureError{Reason: ReasonInvalidJSON}
 	}
 	return &event, nil
