@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased (API 3.1.0)
+
+- **Storefront API** as `client.Storefront`, grouped as `Catalogue` (stores, branches, products, offers, product sync), `Stock` (read, and set with `Expected`), `Shoppers` (sign-in code, verify, `Me`), `Orders` (quote, create, get) and `Returns` (get, quote, book). Types for every request, response and row result. Request shapes that name exactly one thing are built with constructors (`StockBySKU` / `StockByVariantID` / `StockByProductID`, `BagItemVariant` / `BagItemProduct`, `StorefrontDeliveryNow` / `StorefrontScheduledDelivery` / `StorefrontPickup`, `StorefrontPhone` / `StorefrontEmail`) and an invalid one fails before any request.
+- The shopper token is passed per call (`StorefrontCallOptions{ShopperToken}`, sent as `X-Shopper-Token`); routes that need it fail without one, before any request. `Stock.Set`, `Catalogue.SyncProducts`, `Orders.Create` and `Returns.Book` need an `IdempotencyKey`, checked the same way.
+- `StorefrontErrorStatus` (each Storefront `details.code` with its HTTP status). A store that is suspended, inactive or switched off is `403 STORE_NOT_TRADING` on every call except `ListStores`.
+- Storefront webhook v2 types: `StorefrontWebhookEventTypes`, `StorefrontWebhookEvent`, `ParseStorefrontWebhookEvent` and `IsStorefrontWebhookEvent`.
+
 ## 2.1.0 (API 3.0.0)
 
 - **Multi-stop deliveries:** `QuoteMultiStopDelivery(body)` (`POST /api/deliveries/quote`) and `CreateMultiStopDelivery(body, CreateMultiStopDeliveryOptions{IdempotencyKey, Currency})` (`POST /api/deliveries`, `Idempotency-Key` required and checked before any request). Strict request types: a quote **or** stops (`NewCreateFromQuote` / `NewCreateFromStops`), `WALLET` with `WalletCurrency` or `CHECKOUT` with `CallbackURL` (`WalletPayment` / `CheckoutPayment`), `SCHEDULED` only with a `Slot`, and a `CourierChoice` that requires each mode's id (`MarshalJSON` errors before any request).
