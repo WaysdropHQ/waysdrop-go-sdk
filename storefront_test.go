@@ -478,7 +478,7 @@ func TestStorefrontErrorStatusAgreesWithMultiStop(t *testing.T) {
 			t.Errorf("%s: storefront %d, multi-stop %d", code, status, shared)
 		}
 	}
-	for code, want := range map[string]int{"SHOPPER_TOKEN_INVALID": 401, "STORE_NOT_TRADING": 403, "PAYMENT_START_FAILED": 503} {
+	for code, want := range map[string]int{"SHOPPER_TOKEN_INVALID": 401, "STORE_NOT_TRADING": 403, "PAYMENT_START_FAILED": 503, "INSUFFICIENT_STOCK": 409} {
 		if waysdrop.StorefrontErrorStatus[code] != want {
 			t.Errorf("%s = %d, want %d", code, waysdrop.StorefrontErrorStatus[code], want)
 		}
