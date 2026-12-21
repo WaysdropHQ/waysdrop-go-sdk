@@ -205,6 +205,80 @@ if delivery.IsV2() {
 - **Money** is `MoneyWire` (`AmountMinor` is an integer string). Use `ParseMinorUnits` and `MinorUnits` / `MinorUnitsInt64`; never parse it as a float.
 - **Reads:** a `V2` `DeliveryDetail` (`IsV2()`) has `Stops` (visiting order), `PlanVersion` and `Outcome` (`ALL`, `SOME` or `NONE` of the drop-offs completed, once delivered). `ListDeliveries` items (`DeliveryListItem`) have `Engine` and `StopCount`.
 
+### Storefront (sell your own store on your own site)
+
+`client.Storefront` is the Storefront API (`/api/stores`, API 3.1.0): your account's own stores only, secret key only, from your server. Lists are `StorefrontPage[T]` (`Items`, `Page.NextCursor`); pass `NextCursor` back as `Cursor`. Money is `MoneyWire` (use `ParseMinorUnits`). These routes never take the client's display currency: pass `Currency` where a call has it. The shopper token and idempotency key go in `StorefrontCallOptions{ShopperToken, IdempotencyKey}` (`""` = not given); a needed one that is missing or malformed fails before any request.
+
+| SDK method                                                          | HTTP                                    | Returns                                      |
+| ------------------------------------------------------------------- | --------------------------------------- | -------------------------------------------- |
+| `Storefront.Catalogue.ListStores(page)`                             | `GET /api/stores`                       | `StorefrontPage[StorefrontStore], error`     |
+| `Storefront.Catalogue.GetStore(storeID)`                            | `GET /api/stores/{storeId}`             | `StorefrontStore, error`                     |
+| `Storefront.Catalogue.ListBranches(storeID, page)`                  | `GET .../branches`                      | `StorefrontPage[StorefrontBranch], error`    |
+| `Storefront.Catalogue.ListProducts(storeID, params)`                | `GET .../products`                      | `StorefrontPage[StorefrontProduct], error`   |
+| `Storefront.Catalogue.GetProduct(storeID, idOrSlug, currency)`      | `GET .../products/{idOrSlug}`           | `StorefrontProduct, error`                   |
+| `Storefront.Catalogue.ListOffers(storeID, params)`                  | `GET .../offers`                        | `StorefrontPage[StorefrontOffer], error`     |
+| `Storefront.Catalogue.SyncProducts(storeID, body, opts)`            | `POST .../products/sync`                | `StorefrontProductSyncResult, error`         |
+| `Storefront.Stock.List(storeID, branchID, page)`                    | `GET .../branches/{branchId}/stock`     | `StorefrontPage[StorefrontBranchStock], error` |
+| `Storefront.Stock.Set(storeID, branchID, rows, opts)`               | `PUT .../branches/{branchId}/stock`     | `StorefrontStockPushResult, error`           |
+| `Storefront.Shoppers.SendCode(storeID, body)`                       | `POST .../shoppers/login-code`          | `StorefrontLoginCodeSent, error`             |
+| `Storefront.Shoppers.Verify(storeID, body)`                         | `POST .../shoppers/verify`              | `StorefrontShopperSession, error`            |
+| `Storefront.Shoppers.Me(storeID, page, opts)`                       | `GET .../shoppers/me`                   | `StorefrontShopper, error`                   |
+| `Storefront.Orders.Quote(storeID, body, opts)`                      | `POST .../quote`                        | `StorefrontBagQuote, error`                  |
+| `Storefront.Orders.Create(storeID, body, opts)`                     | `POST .../orders`                       | `StorefrontOrderPlaced, error`               |
+| `Storefront.Orders.Get(storeID, orderID, opts)`                     | `GET .../orders/{orderId}`              | `StorefrontOrder, error`                     |
+| `Storefront.Returns.Get(storeID, orderID, opts)`                    | `GET .../orders/{orderId}/return`       | `StorefrontReturn, error`                    |
+| `Storefront.Returns.Quote(storeID, orderID, body, opts)`            | `POST .../orders/{orderId}/return/quote` | `StorefrontReturnQuote, error`              |
+| `Storefront.Returns.Book(storeID, orderID, body, opts)`             | `POST .../orders/{orderId}/return`      | `StorefrontReturn, error`                    |
+
+`opts.ShopperToken` is needed by `Me`, `Orders.Create` and all of `Returns`, optional on `Orders.Quote` and `Orders.Get`. `opts.IdempotencyKey` is needed by `SyncProducts`, `Stock.Set`, `Orders.Create` and `Returns.Book`.
+
+A store that is suspended, inactive or switched off answers `403 STORE_NOT_TRADING` on every call except `Catalogue.ListStores` (`waysdrop.IsCode(err, "STORE_NOT_TRADING")`).
+
+```go
+sf := client.Storefront
+storeID := "0193b2f4-0000-7000-8000-00000000b001"
+
+// Stock: send Expected (the count you read) so a sale on Waysdrop since then is never undone.
+pushed, err := sf.Stock.Set(storeID, storeID, []waysdrop.StorefrontStockRow{
+    waysdrop.StockBySKU("BX-M-BLK", 7).WithExpected(5),
+}, waysdrop.StorefrontCallOptions{IdempotencyKey: uuid.NewString()})
+for _, row := range pushed.Items {
+    if row.Status == waysdrop.StockResultConflict {
+        // row.Index: Waysdrop's count is now *row.Available; read again
+    }
+}
+
+// Sign the shopper in, quote, order.
+phone := waysdrop.StorefrontPhone("+2348000000000")
+sent, _ := sf.Shoppers.SendCode(storeID, waysdrop.StorefrontLoginCodeRequest{Contact: phone, ShopperIP: ip})
+session, _ := sf.Shoppers.Verify(storeID, waysdrop.StorefrontVerifyRequest{Contact: phone, LoginID: sent.LoginID, Code: code})
+shopper := waysdrop.StorefrontCallOptions{ShopperToken: session.ShopperToken}
+
+items := []waysdrop.StorefrontBagItem{waysdrop.BagItemVariant("0193b2f4-0000-7000-8000-00000000e301", 1)}
+delivery := waysdrop.StorefrontDeliveryNow{
+    Address: &waysdrop.StorefrontAddressInput{Address: "1 Example Road, Ikeja"},
+    Speed:   waysdrop.StorefrontImmediateStandard,
+}
+quote, _ := sf.Orders.Quote(storeID, waysdrop.StorefrontQuoteRequest{Items: items, Delivery: delivery}, shopper)
+
+shopper.IdempotencyKey = uuid.NewString() // one per checkout, reused on every retry
+placed, err := sf.Orders.Create(storeID, waysdrop.StorefrontCreateOrderRequest{
+    Items: items, Delivery: delivery,
+    ExpectedTotalMinor: quote.ExpectedTotalMinor, Currency: quote.Currency,
+    ReturnURL: "https://shop.example/thanks", CancelURL: "https://shop.example/bag",
+}, shopper)
+if waysdrop.IsCode(err, "TOTAL_CHANGED") {
+    // quote again and show the new total
+} else if err == nil && placed.PaymentURL != nil {
+    // send the shopper to *placed.PaymentURL; on return, read the order: the return is not proof of payment
+}
+```
+
+- **One thing per request shape:** a stock row names one of `StockBySKU`, `StockByVariantID` and `StockByProductID`; a bag item is `BagItemVariant` (with an optional `WithProductID`) or `BagItemProduct`; a delivery is `StorefrontDeliveryNow` (no date or slot), `StorefrontScheduledDelivery` (date and slot, sent with speed `SCHEDULED`) or `StorefrontPickup` (branch and notes only); a sign-in contact is `StorefrontPhone` or `StorefrontEmail`. An invalid or empty one fails before any request.
+- **Row results are not errors:** `Stock.Set` and `Catalogue.SyncProducts` answer 200 even when rows fail; read each row's `Status` and `Error`.
+- **Errors:** `StorefrontErrorStatus` maps each `details.code` to its HTTP status; `(*Error).RetryAfter` is the `Retry-After` of a 429.
+- **Webhooks (v2):** `StorefrontWebhookEventTypes` (`product.updated`, `product.deleted`, `inventory.updated`, `offer.updated`, `store.updated`). Verify the signature of the raw body first, then `ParseStorefrontWebhookEvent(rawBody)` gives a `StorefrontWebhookEvent` whose `Data` has the one object that matches `Type`; `IsStorefrontWebhookEvent(event, typ)` checks the type only. An `inventory.updated` id is `<branchId>:<item id>`, not a UUID. On `store.updated`, read every list in `Data.Store.Reload` again.
+
 ### Wallet & payments
 
 | Method                                  | HTTP                                            | Returns                          |

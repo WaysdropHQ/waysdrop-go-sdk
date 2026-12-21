@@ -64,6 +64,9 @@ type Client struct {
 	httpClient      *http.Client
 	displayCurrency string
 	correlationID   string
+
+	// Storefront is the Storefront API (/api/stores): sell your own stores on your own site.
+	Storefront *StorefrontAPI
 }
 
 type Options struct {
@@ -91,13 +94,15 @@ func NewClient(opts Options) (*Client, error) {
 	if hc == nil {
 		hc = &http.Client{Timeout: timeout}
 	}
-	return &Client{
+	c := &Client{
 		apiKey:          opts.APIKey,
 		baseURL:         strings.TrimRight(base, "/"),
 		httpClient:      hc,
 		displayCurrency: opts.DisplayCurrency,
 		correlationID:   opts.CorrelationID,
-	}, nil
+	}
+	c.Storefront = newStorefrontAPI(c)
+	return c, nil
 }
 
 func ValidateAPIKey(apiKey string) error {
