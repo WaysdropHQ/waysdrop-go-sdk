@@ -226,7 +226,8 @@ const (
 	StorefrontAppliesToServiceFee  StorefrontOfferAppliesTo = "SERVICE_FEE"
 )
 
-// StorefrontOfferAudience says who an offer is for (open enum).
+// StorefrontOfferAudience says who an offer is for (open enum). The list carries only
+// EVERYONE and PAST_BUYERS (a buyer with a delivered order from the store).
 type StorefrontOfferAudience string
 
 const (
@@ -322,9 +323,10 @@ func StockByProductID(productID string, available int) StorefrontStockRow {
 	return StorefrontStockRow{productID: productID, available: available}
 }
 
-// WithExpected makes the row compare-and-set: it is written only if Waysdrop's
-// count is still expected (the available you last read). Otherwise the row
-// comes back CONFLICT with STOCK_CHANGED.
+// WithExpected makes the row compare-and-set: it is written only if the available
+// Waysdrop lists is still expected (the available you last read: min(product, variant)
+// for a variant capped by its product), read under the lock. Otherwise the row comes
+// back CONFLICT with STOCK_CHANGED and Available set to the current listed figure.
 func (r StorefrontStockRow) WithExpected(expected int) StorefrontStockRow {
 	r.expected = &expected
 	return r
