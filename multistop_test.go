@@ -428,6 +428,47 @@ func TestBadIdempotencyKeysSendNothing(t *testing.T) {
 	}
 }
 
+// ---------------------------------------------------------------- POST /api/request
+
+func TestCreateDeliveryRequestKeyIsOptional(t *testing.T) {
+	body := obj{"origin": "Ikeja, Lagos", "destination": "Lekki, Lagos"}
+	s := newStub(t, 201, ok(obj{"id": "p2p-1", "status": "PENDING", "deliveryId": "d-1"}), nil)
+	c := s.client(t, "")
+	if _, err := c.CreateDeliveryRequestWithOptions(body, waysdrop.CreateDeliveryRequestOptions{IdempotencyKey: "order-48291", Currency: "NGN"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.CreateDeliveryRequestWithOptions(body, waysdrop.CreateDeliveryRequestOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.CreateDeliveryRequest(body, "NGN"); err != nil {
+		t.Fatal(err)
+	}
+	want := []struct{ key, url string }{
+		{"order-48291", "/api/request?currency=NGN"},
+		{"", "/api/request"},
+		{"", "/api/request?currency=NGN"},
+	}
+	for i, w := range want {
+		got := s.calls[i]
+		if got.Header.Get("Idempotency-Key") != w.key || got.URI != w.url {
+			t.Errorf("call %d: key %q, url %q", i, got.Header.Get("Idempotency-Key"), got.URI)
+		}
+	}
+	if _, has := s.calls[1].Header["Idempotency-Key"]; has {
+		t.Error("no key must send no header")
+	}
+}
+
+func TestCreateDeliveryRequestRefusesABadKey(t *testing.T) {
+	for _, bad := range []string{"has space", strings.Repeat("x", 256), "emoji-✓"} {
+		s := newStub(t, 201, ok(obj{}), nil)
+		_, err := s.client(t, "").CreateDeliveryRequestWithOptions(obj{}, waysdrop.CreateDeliveryRequestOptions{IdempotencyKey: bad})
+		if err == nil || len(s.calls) != 0 {
+			t.Fatalf("key %q: err %v, %d calls", bad, err, len(s.calls))
+		}
+	}
+}
+
 // ---------------------------------------------------------------- errors
 
 func TestRecipientPhoneRequiredIsTyped(t *testing.T) {

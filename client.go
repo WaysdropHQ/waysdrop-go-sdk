@@ -195,8 +195,38 @@ func (c *Client) GetPricing(body map[string]any, currency string) (PricingRespon
 	return decodeValue[PricingResponse](raw)
 }
 
+// CreateDeliveryRequest creates a delivery (POST /api/request). Every call
+// creates one: use CreateDeliveryRequestWithOptions to make a retry safe.
 func (c *Client) CreateDeliveryRequest(body map[string]any, currency string) (CreateDeliveryResponse, error) {
-	raw, err := c.post("/api/request", withCurrency(body, currency, c.displayCurrency), currency)
+	return c.CreateDeliveryRequestWithOptions(body, CreateDeliveryRequestOptions{Currency: currency})
+}
+
+// CreateDeliveryRequestOptions are the per-call options of CreateDeliveryRequestWithOptions.
+type CreateDeliveryRequestOptions struct {
+	// IdempotencyKey makes a retry safe: ^[A-Za-z0-9_.:-]{1,255}$. Use one per
+	// delivery and reuse it on every retry. "" sends none, and every call creates.
+	IdempotencyKey string
+	// Currency is the display currency of the response; defaults to the client's.
+	Currency string
+}
+
+// CreateDeliveryRequestWithOptions is CreateDeliveryRequest with an optional
+// idempotency key: a repeat with the same key returns the first delivery and
+// charges nothing again. A malformed key fails before any request.
+func (c *Client) CreateDeliveryRequestWithOptions(body map[string]any, opts CreateDeliveryRequestOptions) (CreateDeliveryResponse, error) {
+	var headers map[string]string
+	if opts.IdempotencyKey != "" {
+		if !idempotencyKeyPattern.MatchString(opts.IdempotencyKey) {
+			return CreateDeliveryResponse{}, errors.New("waysdrop: IdempotencyKey must match ^[A-Za-z0-9_.:-]{1,255}$")
+		}
+		headers = map[string]string{idempotencyHeader: opts.IdempotencyKey}
+	}
+	query := map[string]string{"currency": pickCurrency(opts.Currency, c.displayCurrency)}
+	var reqBody any
+	if b := withCurrency(body, opts.Currency, c.displayCurrency); b != nil {
+		reqBody = b
+	}
+	raw, err := c.request("POST", "/api/request", reqBody, opts.Currency, query, headers)
 	if err != nil {
 		return CreateDeliveryResponse{}, err
 	}

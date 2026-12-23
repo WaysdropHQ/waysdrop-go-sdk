@@ -123,9 +123,12 @@ pricing, err := client.GetPricing(map[string]any{
 | Method                                     | HTTP                           | Returns                         |
 | ------------------------------------------ | ------------------------------ | ------------------------------- |
 | `CreateDeliveryRequest(body, currency)`    | `POST /api/request`            | `CreateDeliveryResponse, error` |
+| `CreateDeliveryRequestWithOptions(body, CreateDeliveryRequestOptions{IdempotencyKey, Currency})` | `POST /api/request` | `CreateDeliveryResponse, error` |
 | `CancelDeliveryRequest(deliveryID)`        | `POST /api/request/:id/cancel` | `CancelDeliveryResponse, error` |
 | `ListDeliveries(params map[string]string)` | `GET /api/deliveries`          | `ListDeliveriesResponse, error` |
 | `GetDelivery(deliveryID, currency)`        | `GET /api/deliveries/:id`      | `DeliveryDetail, error`         |
+
+To make a retry of a create safe, use `CreateDeliveryRequestWithOptions` with one `IdempotencyKey` per delivery and send the same key on every retry: a repeat returns the first delivery and charges nothing again.
 
 ### Multi-stop deliveries
 
