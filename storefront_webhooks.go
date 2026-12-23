@@ -13,20 +13,22 @@ import (
 type StorefrontWebhookEventType string
 
 const (
-	StorefrontEventProductUpdated   StorefrontWebhookEventType = "product.updated"
-	StorefrontEventProductDeleted   StorefrontWebhookEventType = "product.deleted"
-	StorefrontEventInventoryUpdated StorefrontWebhookEventType = "inventory.updated"
-	StorefrontEventOfferUpdated     StorefrontWebhookEventType = "offer.updated"
-	StorefrontEventStoreUpdated     StorefrontWebhookEventType = "store.updated"
+	StorefrontEventProductUpdated    StorefrontWebhookEventType = "product.updated"
+	StorefrontEventProductDeleted    StorefrontWebhookEventType = "product.deleted"
+	StorefrontEventInventoryUpdated  StorefrontWebhookEventType = "inventory.updated"
+	StorefrontEventOfferUpdated      StorefrontWebhookEventType = "offer.updated"
+	StorefrontEventStoreUpdated      StorefrontWebhookEventType = "store.updated"
+	StorefrontEventPriceOfferUpdated StorefrontWebhookEventType = "price_offer.updated"
 )
 
-// StorefrontWebhookEventTypes are the five types, in this order.
+// StorefrontWebhookEventTypes are the six types, in this order.
 var StorefrontWebhookEventTypes = [...]StorefrontWebhookEventType{
 	StorefrontEventProductUpdated,
 	StorefrontEventProductDeleted,
 	StorefrontEventInventoryUpdated,
 	StorefrontEventOfferUpdated,
 	StorefrontEventStoreUpdated,
+	StorefrontEventPriceOfferUpdated,
 }
 
 var storefrontEventTypeSet = func() map[StorefrontWebhookEventType]struct{} {
@@ -104,14 +106,36 @@ type StorefrontStoreEventObject struct {
 	UpdatedAt string                 `json:"updatedAt"`
 }
 
+// StorefrontPriceOfferEventObject is the price offer of price_offer.updated, as
+// one change left it. It never says who the shopper is. Turn is SHOPPER or
+// STORE, nil when nobody answers next. LastUnitPrice is the last price for one
+// that either side named.
+type StorefrontPriceOfferEventObject struct {
+	Object          string                     `json:"object"`
+	ID              string                     `json:"id"`
+	StoreID         string                     `json:"storeId"`
+	ProductID       string                     `json:"productId"`
+	VariantID       *string                    `json:"variantId"`
+	Quantity        int                        `json:"quantity"`
+	Status          StorefrontPriceOfferStatus `json:"status"`
+	Turn            *string                    `json:"turn"`
+	ListUnitPrice   MoneyWire                  `json:"listUnitPrice"`
+	LastUnitPrice   MoneyWire                  `json:"lastUnitPrice"`
+	AgreedUnitPrice *MoneyWire                 `json:"agreedUnitPrice"`
+	ReplyBy         *string                    `json:"replyBy"`
+	HoldUntil       *string                    `json:"holdUntil"`
+	UpdatedAt       string                     `json:"updatedAt"`
+}
+
 // StorefrontWebhookData holds the event's object. Exactly one field is set,
 // the one that matches the event's Type: Product for product.updated and
-// product.deleted, Inventory, Offer or Store otherwise.
+// product.deleted, Inventory, Offer, Store or PriceOffer otherwise.
 type StorefrontWebhookData struct {
-	Product   *StorefrontProductEventObject
-	Inventory *StorefrontInventoryEventObject
-	Offer     *StorefrontOfferEventObject
-	Store     *StorefrontStoreEventObject
+	Product    *StorefrontProductEventObject
+	Inventory  *StorefrontInventoryEventObject
+	Offer      *StorefrontOfferEventObject
+	Store      *StorefrontStoreEventObject
+	PriceOffer *StorefrontPriceOfferEventObject
 }
 
 // StorefrontWebhookEvent is the v2 envelope of a Storefront event. Keep the
@@ -131,7 +155,7 @@ type StorefrontWebhookEvent struct {
 }
 
 // UnmarshalJSON reads the envelope and decodes data.object by type. It fails
-// for a type that is not one of the five Storefront types.
+// for a type that is not one of the six Storefront types.
 func (e *StorefrontWebhookEvent) UnmarshalJSON(raw []byte) error {
 	var env struct {
 		ID         string                     `json:"id"`
@@ -168,6 +192,9 @@ func (e *StorefrontWebhookEvent) UnmarshalJSON(raw []byte) error {
 	case StorefrontEventStoreUpdated:
 		data.Store = new(StorefrontStoreEventObject)
 		err = json.Unmarshal(env.Data.Object, data.Store)
+	case StorefrontEventPriceOfferUpdated:
+		data.PriceOffer = new(StorefrontPriceOfferEventObject)
+		err = json.Unmarshal(env.Data.Object, data.PriceOffer)
 	}
 	if err != nil {
 		return fmt.Errorf("waysdrop: %s data.object: %w", env.Type, err)

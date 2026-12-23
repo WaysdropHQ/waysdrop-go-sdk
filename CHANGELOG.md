@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.5.0 (API 3.1.0) - unreleased
+
+- **Price offers in the Storefront API.** `Storefront.PriceOffers`: `Bounds`, `Make`, `List`, `Get`, `Accept`, `Counter`, `Decline`, `Withdraw`. A signed-in shopper offers your store a lower price on a product whose `TakesPriceOffers` is true. Every call takes `opts.ShopperToken`; those that change something also take `opts.IdempotencyKey` and need a phone sign-in. Your store answers in Waysdrop.
+- **Buy at the agreed price.** `StorefrontBagItem.AtPriceOffer(offerID)` on the items of `Orders.Quote` and `Orders.Create`, when the offer's `CanOrder` is true. It is sold at the agreed price or refused (`PRICE_OFFER_UNAVAILABLE`), never at the full price instead. Quote lines and order items have `PriceSource` (`LIST`, `OFFER`, `PRICE_OFFER`) and `PriceOfferID`.
+- **Webhook `price_offer.updated`**, typed as `StorefrontWebhookData.PriceOffer`.
+- New error codes: `PRICE_OFFER_NOT_FOUND`, `PRICE_OFFER_CHANGED`, `PRICE_OFFER_REFUSED`, `PRICE_OFFER_LIMIT`, `PRICE_OFFER_UNAVAILABLE`, `PRICE_OFFER_IN_USE`.
+
 ## 2.4.0 (API 3.1.0) - 2026-12-23
 
 - **Safe retries on the single-delivery create.** New `CreateDeliveryRequestWithOptions(body, CreateDeliveryRequestOptions{IdempotencyKey, Currency})` sends `Idempotency-Key` on `POST /api/request`. Use one per delivery and send the same key on every retry: a repeat returns the first delivery and charges nothing again. Never reuse a key for another delivery. The key is `^[A-Za-z0-9_.:-]{1,255}$`, checked before any request, as on the other calls. Calls without a key are unchanged, and every one of them creates a delivery. `CreateDeliveryRequest(body, currency)` keeps its signature.

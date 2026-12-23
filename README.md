@@ -229,11 +229,16 @@ if delivery.IsV2() {
 | `Storefront.Orders.Quote(storeID, body, opts)`                      | `POST .../quote`                        | `StorefrontBagQuote, error`                  |
 | `Storefront.Orders.Create(storeID, body, opts)`                     | `POST .../orders`                       | `StorefrontOrderPlaced, error`               |
 | `Storefront.Orders.Get(storeID, orderID, opts)`                     | `GET .../orders/{orderId}`              | `StorefrontOrder, error`                     |
+| `Storefront.PriceOffers.Bounds(storeID, item, opts)`               | `GET .../price-offers/bounds`           | `StorefrontPriceOfferBounds, error`          |
+| `Storefront.PriceOffers.Make(storeID, item, unitPriceMinor, opts)` | `POST .../price-offers`                 | `StorefrontPriceOffer, error`                |
+| `Storefront.PriceOffers.List(storeID, page, opts)`                 | `GET .../price-offers`                  | `StorefrontPage[StorefrontPriceOffer], error` |
+| `Storefront.PriceOffers.Get(storeID, offerID, opts)`               | `GET .../price-offers/{offerId}`        | `StorefrontPriceOffer, error`                |
+| `Storefront.PriceOffers.Accept` / `Counter` / `Decline` / `Withdraw` | `POST .../price-offers/{offerId}/...` | `StorefrontPriceOffer, error`                |
 | `Storefront.Returns.Get(storeID, orderID, opts)`                    | `GET .../orders/{orderId}/return`       | `StorefrontReturn, error`                    |
 | `Storefront.Returns.Quote(storeID, orderID, body, opts)`            | `POST .../orders/{orderId}/return/quote` | `StorefrontReturnQuote, error`              |
 | `Storefront.Returns.Book(storeID, orderID, body, opts)`             | `POST .../orders/{orderId}/return`      | `StorefrontReturn, error`                    |
 
-`opts.ShopperToken` is needed by `Me`, `Orders.Create` and all of `Returns`, optional on `Orders.Quote` and `Orders.Get`. `opts.IdempotencyKey` is needed by `SyncProducts`, `Stock.Set`, `Orders.Create` and `Returns.Book`.
+`opts.ShopperToken` is needed by `Me`, `Orders.Create` and all of `Returns` and `PriceOffers`, optional on `Orders.Quote` and `Orders.Get`. `opts.IdempotencyKey` is needed by `SyncProducts`, `Stock.Set`, `Orders.Create`, `Returns.Book` and every `PriceOffers` call that changes something.
 
 A store that is suspended, inactive or switched off answers `403 STORE_NOT_TRADING` on every call except `Catalogue.ListStores` (`waysdrop.IsCode(err, "STORE_NOT_TRADING")`).
 
@@ -280,7 +285,7 @@ if waysdrop.IsCode(err, "TOTAL_CHANGED") {
 - **One thing per request shape:** a stock row names one of `StockBySKU`, `StockByVariantID` and `StockByProductID`; a bag item is `BagItemVariant` (with an optional `WithProductID`) or `BagItemProduct`; a delivery is `StorefrontDeliveryNow` (no date or slot), `StorefrontScheduledDelivery` (date and slot, sent with speed `SCHEDULED`) or `StorefrontPickup` (branch and notes only); a sign-in contact is `StorefrontPhone` or `StorefrontEmail`. An invalid or empty one fails before any request.
 - **Row results are not errors:** `Stock.Set` and `Catalogue.SyncProducts` answer 200 even when rows fail; read each row's `Status` and `Error`.
 - **Errors:** `StorefrontErrorStatus` maps each `details.code` to its HTTP status; `(*Error).RetryAfter` is the `Retry-After` of a 429.
-- **Webhooks (v2):** `StorefrontWebhookEventTypes` (`product.updated`, `product.deleted`, `inventory.updated`, `offer.updated`, `store.updated`). Verify the signature of the raw body first, then `ParseStorefrontWebhookEvent(rawBody)` gives a `StorefrontWebhookEvent` whose `Data` has the one object that matches `Type`; `IsStorefrontWebhookEvent(event, typ)` checks the type only. An `inventory.updated` id is `<branchId>:<item id>`, not a UUID. On `store.updated`, read every list in `Data.Store.Reload` again.
+- **Webhooks (v2):** `StorefrontWebhookEventTypes` (`product.updated`, `product.deleted`, `inventory.updated`, `offer.updated`, `store.updated`, `price_offer.updated`). Verify the signature of the raw body first, then `ParseStorefrontWebhookEvent(rawBody)` gives a `StorefrontWebhookEvent` whose `Data` has the one object that matches `Type`; `IsStorefrontWebhookEvent(event, typ)` checks the type only. An `inventory.updated` id is `<branchId>:<item id>`, not a UUID. On `store.updated`, read every list in `Data.Store.Reload` again.
 
 ### Wallet & payments
 

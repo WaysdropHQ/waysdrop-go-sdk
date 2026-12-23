@@ -311,6 +311,63 @@ func TestStorefrontRoutesThatNeedAShopperRejectWithoutATokenBeforeAnyRequest(t *
 	}
 }
 
+// Price offers: paths, headers and bodies; nothing is sent without a token or a key.
+func TestStorefrontPriceOffers(t *testing.T) {
+	s := newStub(t, 200, ok(obj{"id": "o1", "canOrder": true}), nil)
+	po := s.client(t, "").Storefront.PriceOffers
+	read := waysdrop.StorefrontCallOptions{ShopperToken: sfToken}
+	write := waysdrop.StorefrontCallOptions{ShopperToken: sfToken, IdempotencyKey: "offer-1"}
+	item := waysdrop.BagItemVariant("v1", 2).AtPriceOffer("never-sent")
+	must := func(_ any, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(po.Bounds(sfStore, item, read))
+	must(po.List(sfStore, &waysdrop.StorefrontPageParams{Limit: 5}, read))
+	must(po.Get(sfStore, "o1", read))
+	must(po.Make(sfStore, item, "900000", write))
+	must(po.Accept(sfStore, "o1", write))
+	must(po.Counter(sfStore, "o1", "950000", write))
+	must(po.Decline(sfStore, "o1", waysdrop.StorefrontDeclinePriceOfferRequest{}, write))
+	must(po.Withdraw(sfStore, "o1", write))
+	at := "/api/stores/" + sfStore + "/price-offers"
+	wantURIs(t, s, "GET "+at+"/bounds?quantity=2&variantId=v1", "GET "+at+"?limit=5", "GET "+at+"/o1",
+		"POST "+at, "POST "+at+"/o1/accept", "POST "+at+"/o1/counter", "POST "+at+"/o1/decline", "POST "+at+"/o1/withdraw")
+	bodies := []string{"", "", "", `{"variantId":"v1","quantity":2,"unitPriceMinor":"900000"}`, "", `{"unitPriceMinor":"950000"}`, "{}", ""}
+	for i, c := range s.calls {
+		key := ""
+		if i >= 3 {
+			key = "offer-1"
+		}
+		if c.Header.Get("X-Shopper-Token") != sfToken || c.Header.Get("Idempotency-Key") != key {
+			t.Errorf("%s: headers %v", c.URI, c.Header)
+		}
+		if string(c.Body) != bodies[i] {
+			t.Errorf("%s: body %s", c.URI, c.Body)
+		}
+	}
+	if raw, _ := json.Marshal(waysdrop.BagItemProduct("p1", 1).AtPriceOffer("o1")); string(raw) != `{"productId":"p1","quantity":1,"priceOfferId":"o1"}` {
+		t.Errorf("bag item %s", raw)
+	}
+
+	none := newStub(t, 200, ok(obj{}), nil)
+	po = none.client(t, "").Storefront.PriceOffers
+	if _, err := po.Get(sfStore, "o1", waysdrop.StorefrontCallOptions{}); err == nil {
+		t.Error("get accepted no token")
+	}
+	if _, err := po.Accept(sfStore, "o1", read); err == nil {
+		t.Error("accept accepted no key")
+	}
+	if _, err := po.Make(sfStore, waysdrop.StorefrontBagItem{}, "1", write); err == nil {
+		t.Error("make accepted no item")
+	}
+	if len(none.calls) != 0 {
+		t.Fatalf("%d requests were sent", len(none.calls))
+	}
+}
+
 // 9. orders.quote and orders.get send the header only when given.
 func TestStorefrontQuoteAndOrderReadsTakeTheTokenOnlyWhenGiven(t *testing.T) {
 	s := newStub(t, 200, ok(obj{}), nil)
@@ -467,7 +524,7 @@ func TestStorefrontErrorsCarryTheCodeExtrasAndRetryAfter(t *testing.T) {
 
 // 13. StorefrontErrorStatus agrees with MultiStopErrorStatus on shared codes.
 func TestStorefrontErrorStatusAgreesWithMultiStop(t *testing.T) {
-	if len(waysdrop.StorefrontErrorStatus) != 39 {
+	if len(waysdrop.StorefrontErrorStatus) != 45 {
 		t.Errorf("%d entries", len(waysdrop.StorefrontErrorStatus))
 	}
 	for code, status := range waysdrop.StorefrontErrorStatus {
@@ -485,10 +542,10 @@ func TestStorefrontErrorStatusAgreesWithMultiStop(t *testing.T) {
 	}
 }
 
-// 14. Webhooks: the five fixtures parse into the typed event; the type check accepts each and refuses the rest.
+// 14. Webhooks: the six fixtures parse into the typed event; the type check accepts each and refuses the rest.
 func TestStorefrontWebhookFixturesParseAndTypeCheck(t *testing.T) {
-	types := []waysdrop.StorefrontWebhookEventType{"product.updated", "product.deleted", "inventory.updated", "offer.updated", "store.updated"}
-	if got := waysdrop.StorefrontWebhookEventTypes; len(got) != 5 || got[0] != types[0] || got[1] != types[1] || got[2] != types[2] || got[3] != types[3] || got[4] != types[4] {
+	types := []waysdrop.StorefrontWebhookEventType{"product.updated", "product.deleted", "inventory.updated", "offer.updated", "store.updated", "price_offer.updated"}
+	if got := waysdrop.StorefrontWebhookEventTypes; len(got) != 6 || got[0] != types[0] || got[1] != types[1] || got[2] != types[2] || got[3] != types[3] || got[4] != types[4] || got[5] != types[5] {
 		t.Fatalf("types = %v", got)
 	}
 	for _, typ := range types {
@@ -504,7 +561,7 @@ func TestStorefrontWebhookFixturesParseAndTypeCheck(t *testing.T) {
 			t.Errorf("%s: envelope %+v", typ, ev)
 		}
 		set := 0
-		for _, present := range []bool{ev.Data.Product != nil, ev.Data.Inventory != nil, ev.Data.Offer != nil, ev.Data.Store != nil} {
+		for _, present := range []bool{ev.Data.Product != nil, ev.Data.Inventory != nil, ev.Data.Offer != nil, ev.Data.Store != nil, ev.Data.PriceOffer != nil} {
 			if present {
 				set++
 			}

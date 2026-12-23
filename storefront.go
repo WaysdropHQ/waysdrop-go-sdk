@@ -48,20 +48,22 @@ type StorefrontListOffersParams struct {
 // stores on your own site. Secret key only. These routes never take the
 // client's display currency: pass Currency where a call has it.
 type StorefrontAPI struct {
-	Catalogue *StorefrontCatalogue
-	Stock     *StorefrontStock
-	Shoppers  *StorefrontShoppers
-	Orders    *StorefrontOrders
-	Returns   *StorefrontReturns
+	Catalogue   *StorefrontCatalogue
+	Stock       *StorefrontStock
+	Shoppers    *StorefrontShoppers
+	Orders      *StorefrontOrders
+	Returns     *StorefrontReturns
+	PriceOffers *StorefrontPriceOffers
 }
 
 func newStorefrontAPI(c *Client) *StorefrontAPI {
 	return &StorefrontAPI{
-		Catalogue: &StorefrontCatalogue{c},
-		Stock:     &StorefrontStock{c},
-		Shoppers:  &StorefrontShoppers{c},
-		Orders:    &StorefrontOrders{c},
-		Returns:   &StorefrontReturns{c},
+		Catalogue:   &StorefrontCatalogue{c},
+		Stock:       &StorefrontStock{c},
+		Shoppers:    &StorefrontShoppers{c},
+		Orders:      &StorefrontOrders{c},
+		Returns:     &StorefrontReturns{c},
+		PriceOffers: &StorefrontPriceOffers{c},
 	}
 }
 

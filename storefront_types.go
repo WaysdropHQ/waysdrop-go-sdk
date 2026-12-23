@@ -199,8 +199,10 @@ type StorefrontProduct struct {
 	Options      []StorefrontProductOption `json:"options"`
 	Variants     []StorefrontVariant       `json:"variants"`
 	NeedsChoices bool                      `json:"needsChoices"`
-	WeightGrams  int                       `json:"weightGrams"`
-	UpdatedAt    string                    `json:"updatedAt"`
+	// TakesPriceOffers: a signed-in shopper can offer a lower price now (PriceOffers.Make).
+	TakesPriceOffers bool   `json:"takesPriceOffers"`
+	WeightGrams      int    `json:"weightGrams"`
+	UpdatedAt        string `json:"updatedAt"`
 }
 
 // ---------------------------------------------------------------- offers
@@ -542,10 +544,11 @@ type StorefrontBagItemOption struct {
 // product id optional) or a product without variants (BagItemProduct). The
 // zero value is refused before any request.
 type StorefrontBagItem struct {
-	variantID string
-	productID string
-	quantity  int
-	options   []StorefrontBagItemOption
+	variantID    string
+	productID    string
+	quantity     int
+	options      []StorefrontBagItemOption
+	priceOfferID string
 }
 
 // BagItemVariant buys a variant of a product.
@@ -572,17 +575,28 @@ func (i StorefrontBagItem) WithOptions(options ...StorefrontBagItemOption) Store
 	return i
 }
 
+// AtPriceOffer buys at the price agreed on this offer (StorefrontPriceOffer.CanOrder).
+// It needs the shopper token and the offer's own variant, options and
+// quantity, and never falls back to the full price.
+func (i StorefrontBagItem) AtPriceOffer(offerID string) StorefrontBagItem {
+	i.priceOfferID = offerID
+	return i
+}
+
+var errNoBagItem = errors.New("waysdrop: a bag item needs a variantId or a productId (use BagItemVariant or BagItemProduct)")
+
 // MarshalJSON writes variantId (with the optional productId) or productId alone.
 func (i StorefrontBagItem) MarshalJSON() ([]byte, error) {
 	if i.variantID == "" && i.productID == "" {
-		return nil, errors.New("waysdrop: a bag item needs a variantId or a productId (use BagItemVariant or BagItemProduct)")
+		return nil, errNoBagItem
 	}
 	return json.Marshal(struct {
-		VariantID string                    `json:"variantId,omitempty"`
-		ProductID string                    `json:"productId,omitempty"`
-		Quantity  int                       `json:"quantity"`
-		Options   []StorefrontBagItemOption `json:"options,omitempty"`
-	}{i.variantID, i.productID, i.quantity, i.options})
+		VariantID    string                    `json:"variantId,omitempty"`
+		ProductID    string                    `json:"productId,omitempty"`
+		Quantity     int                       `json:"quantity"`
+		Options      []StorefrontBagItemOption `json:"options,omitempty"`
+		PriceOfferID string                    `json:"priceOfferId,omitempty"`
+	}{i.variantID, i.productID, i.quantity, i.options, i.priceOfferID})
 }
 
 // StorefrontSpeed is a delivery speed (open enum, as returned in deliveryChoices).
@@ -682,12 +696,13 @@ type StorefrontQuoteRequest struct {
 type StorefrontLineIssueCode string
 
 const (
-	LineIssueInsufficientStock  StorefrontLineIssueCode = "INSUFFICIENT_STOCK"
-	LineIssueProductUnavailable StorefrontLineIssueCode = "PRODUCT_UNAVAILABLE"
-	LineIssueStoreUnavailable   StorefrontLineIssueCode = "STORE_UNAVAILABLE"
-	LineIssueDeliveryBlocked    StorefrontLineIssueCode = "DELIVERY_BLOCKED"
-	LineIssuePickupUnavailable  StorefrontLineIssueCode = "PICKUP_UNAVAILABLE"
-	LineIssueInvalidOptions     StorefrontLineIssueCode = "INVALID_OPTIONS"
+	LineIssueInsufficientStock     StorefrontLineIssueCode = "INSUFFICIENT_STOCK"
+	LineIssueProductUnavailable    StorefrontLineIssueCode = "PRODUCT_UNAVAILABLE"
+	LineIssueStoreUnavailable      StorefrontLineIssueCode = "STORE_UNAVAILABLE"
+	LineIssueDeliveryBlocked       StorefrontLineIssueCode = "DELIVERY_BLOCKED"
+	LineIssuePickupUnavailable     StorefrontLineIssueCode = "PICKUP_UNAVAILABLE"
+	LineIssueInvalidOptions        StorefrontLineIssueCode = "INVALID_OPTIONS"
+	LineIssuePriceOfferUnavailable StorefrontLineIssueCode = "PRICE_OFFER_UNAVAILABLE"
 )
 
 // StorefrontBagLineIssue is the problem of one bag line. Available is the count left, when it applies.
@@ -695,21 +710,36 @@ type StorefrontBagLineIssue struct {
 	Code      StorefrontLineIssueCode `json:"code"`
 	Message   string                  `json:"message"`
 	Available *int                    `json:"available"`
+	// Reason is set on PRICE_OFFER_UNAVAILABLE: what is wrong with the price offer.
+	Reason StorefrontPriceOfferMissReason `json:"reason,omitempty"`
 }
+
+// StorefrontPriceSource is what set a line's price: the store's price, a
+// promotion (deal, offer or gift), or an agreed price offer (open enum).
+type StorefrontPriceSource string
+
+const (
+	StorefrontPriceSourceList       StorefrontPriceSource = "LIST"
+	StorefrontPriceSourceOffer      StorefrontPriceSource = "OFFER"
+	StorefrontPriceSourcePriceOffer StorefrontPriceSource = "PRICE_OFFER"
+)
 
 // StorefrontBagLine is one priced line of a shipment. Item is its index in your request; nil for a gift.
 type StorefrontBagLine struct {
-	Item        *int                    `json:"item"`
-	ProductID   string                  `json:"productId"`
-	VariantID   *string                 `json:"variantId"`
-	Name        string                  `json:"name"`
-	Quantity    int                     `json:"quantity"`
-	UnitPrice   MoneyWire               `json:"unitPrice"`
-	Gross       MoneyWire               `json:"gross"`
-	Discount    MoneyWire               `json:"discount"`
-	Net         MoneyWire               `json:"net"`
-	GiftOfferID *string                 `json:"giftOfferId"`
-	Issue       *StorefrontBagLineIssue `json:"issue"`
+	Item        *int                  `json:"item"`
+	ProductID   string                `json:"productId"`
+	VariantID   *string               `json:"variantId"`
+	Name        string                `json:"name"`
+	Quantity    int                   `json:"quantity"`
+	UnitPrice   MoneyWire             `json:"unitPrice"`
+	Gross       MoneyWire             `json:"gross"`
+	Discount    MoneyWire             `json:"discount"`
+	Net         MoneyWire             `json:"net"`
+	PriceSource StorefrontPriceSource `json:"priceSource"`
+	// PriceOfferID is set only when PriceSource is PRICE_OFFER.
+	PriceOfferID *string                 `json:"priceOfferId"`
+	GiftOfferID  *string                 `json:"giftOfferId"`
+	Issue        *StorefrontBagLineIssue `json:"issue"`
 }
 
 // StorefrontPickupPlace is where a pickup order is collected.
@@ -1058,13 +1088,15 @@ const (
 
 // StorefrontOrderItem is one line of an order.
 type StorefrontOrderItem struct {
-	OrderItemID string     `json:"orderItemId"`
-	ProductID   *string    `json:"productId"`
-	VariantID   *string    `json:"variantId"`
-	Name        string     `json:"name"`
-	Quantity    int        `json:"quantity"`
-	Gift        bool       `json:"gift"`
-	Total       *MoneyWire `json:"total"`
+	OrderItemID  string                `json:"orderItemId"`
+	ProductID    *string               `json:"productId"`
+	VariantID    *string               `json:"variantId"`
+	Name         string                `json:"name"`
+	Quantity     int                   `json:"quantity"`
+	Gift         bool                  `json:"gift"`
+	PriceSource  StorefrontPriceSource `json:"priceSource"`
+	PriceOfferID *string               `json:"priceOfferId"`
+	Total        *MoneyWire            `json:"total"`
 }
 
 // StorefrontOrderTotals are an order's totals.
