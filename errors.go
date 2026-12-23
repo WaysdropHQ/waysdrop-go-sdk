@@ -70,6 +70,7 @@ var StorefrontErrorStatus = map[string]int{
 	"STORE_NOT_TRADING":                403,
 	"BRANCH_NOT_FOUND":                 404,
 	"ORDER_NOT_FOUND":                  404,
+	"PRICE_OFFER_NOT_FOUND":            404,
 	"PRODUCT_NOT_FOUND":                404,
 	"QUOTE_NOT_FOUND":                  404,
 	"STORE_NOT_FOUND":                  404,
@@ -77,6 +78,9 @@ var StorefrontErrorStatus = map[string]int{
 	"IDEMPOTENCY_REQUEST_IN_PROGRESS":  409,
 	"IDEMPOTENCY_RESPONSE_UNAVAILABLE": 409,
 	"INSUFFICIENT_STOCK":               409,
+	"PRICE_OFFER_CHANGED":              409,
+	"PRICE_OFFER_IN_USE":               409,
+	"PRICE_OFFER_UNAVAILABLE":          409,
 	"RETURN_FEE_DUE":                   409,
 	"RETURN_IN_APP":                    409,
 	"RETURN_NOT_ELIGIBLE":              409,
@@ -91,11 +95,14 @@ var StorefrontErrorStatus = map[string]int{
 	"PAYMENT_UNAVAILABLE":              422,
 	"PICKUP_BRANCH_MISMATCH":           422,
 	"POD_UNAVAILABLE":                  422,
-	"RETURN_URL_NOT_ALLOWED":           422,
-	"LOGIN_RATE_LIMITED":               429,
-	"PROMO_RATE_LIMITED":               429,
-	"QUOTE_RATE_LIMITED":               429,
-	"PAYMENT_START_FAILED":             503,
+	// PRICE_OFFER_REFUSED is 409 when the offer has ended or its reply time is over, 400 for a malformed amount, reason or note.
+	"PRICE_OFFER_REFUSED":    422,
+	"RETURN_URL_NOT_ALLOWED": 422,
+	"LOGIN_RATE_LIMITED":     429,
+	"PRICE_OFFER_LIMIT":      429,
+	"PROMO_RATE_LIMITED":     429,
+	"QUOTE_RATE_LIMITED":     429,
+	"PAYMENT_START_FAILED":   503,
 }
 
 const recipientPhoneRequiredCode = "RECIPIENT_PHONE_REQUIRED"
