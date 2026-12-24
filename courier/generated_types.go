@@ -775,7 +775,7 @@ type Job struct {
 	AppOnly *JobAppOnly `json:"appOnly"`
 	// `VISIBLE`: `customer` and package names are filled in. `NOT_INCLUDED`: this is a list; call `GetJob` for them. `HIDDEN`: the job is over, so nobody gets them any more.
 	CustomerDetails JobCustomerDetails `json:"customerDetails"`
-	// What your company gets, after Waysdrop's commission. It can change when stops change.
+	// What your company gets, after Waysdrop's commission. It can change when stops change. On a `CANCELLED` job it is the pay that was agreed, not money you got: the stop's `tripPay` says what a trip to a failed stop earned.
 	Pay MoneyWire `json:"pay"`
 	// True: a buyer sends an order back to a store.
 	IsReturn bool `json:"isReturn"`
