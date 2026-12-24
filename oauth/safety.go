@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -77,6 +78,45 @@ func checkIssuer(issuer string) error {
 // header it cannot send in the text of its error.
 func isPlainSecret(value string) bool {
 	return !strings.ContainsFunc(value, func(r rune) bool { return r < '!' || r > '~' })
+}
+
+// hide is a secret as it is printed: never shown. An unset one still shows as empty.
+func hide(value string) string {
+	if value == "" {
+		return ""
+	}
+	return redacted
+}
+
+// Format prints the answer without its tokens, whatever the verb. Its JSON
+// keeps them, so that you can save them.
+func (t TokenResponse) Format(f fmt.State, verb rune) {
+	type tokenView TokenResponse
+	view := tokenView(t)
+	view.AccessToken, view.RefreshToken = hide(view.AccessToken), hide(view.RefreshToken)
+	fmt.Fprintf(f, fmt.FormatString(f, verb), view)
+}
+
+// LogValue keeps the tokens out of log/slog, whose JSON handler does not use Format.
+func (t TokenResponse) LogValue() slog.Value {
+	return slog.StringValue(fmt.Sprintf("%+v", t))
+}
+
+// Format prints the pair without its verifier, whatever the verb. With the
+// "plain" method the challenge is the verifier, so it is hidden too.
+func (p PkcePair) Format(f fmt.State, verb rune) {
+	type pkceView PkcePair
+	view := pkceView(p)
+	if view.CodeChallenge == view.CodeVerifier {
+		view.CodeChallenge = hide(view.CodeChallenge)
+	}
+	view.CodeVerifier = hide(view.CodeVerifier)
+	fmt.Fprintf(f, fmt.FormatString(f, verb), view)
+}
+
+// LogValue keeps the verifier out of log/slog.
+func (p PkcePair) LogValue() slog.Value {
+	return slog.StringValue(fmt.Sprintf("%+v", p))
 }
 
 // Format prints the client without its secret, whatever the verb.

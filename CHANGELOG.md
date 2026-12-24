@@ -32,6 +32,7 @@
 - **`CreateDeliveryRequest` answers are typed further:** `Engine`, `Payment` (`*DeliveryRequestPayment`) and `Quote`.
 - **Deprecated:** `WalletDebitFx.Source` on `CreateMultiStopDelivery`. It is still sent; don't use it.
 - Also new on Storefront answers: `ClosedUntil` on stores and branches, `ClosedUntil` and `ClosedUntilLabel` on a quote's `Opening`, `Lon()` on a branch's `Location`, `Kind` on a quote's offers and progress, and the refund states `RefundDeclined` and `RefundNeedsSupport`.
+- **Secrets stay out of logs.** Printing or `log/slog` logging never shows the shopper token (`StorefrontCallOptions`, `StorefrontShopperSession`), the sign-in code (`StorefrontVerifyRequest`), the OAuth tokens and PKCE verifier (`oauth.TokenResponse`, `oauth.PkcePair`) or the pickup and receiver codes (`courier.PickupCode`, `courier.CompleteStopRequest`). Their JSON is unchanged.
 - Docs: `STORE_NOT_TRADING` does not stop reading orders, returns, price offer reads, `Shoppers.Me` or `Shoppers.SignOut`.
 
 ## 2.4.0 (API 3.1.0) - 2026-12-23

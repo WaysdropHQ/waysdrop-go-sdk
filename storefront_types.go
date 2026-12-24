@@ -3,6 +3,7 @@ package waysdrop
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 )
 
 // Types of the Storefront API (client.Storefront, /api/stores, API 3.1.0).
@@ -1030,9 +1031,9 @@ type StorefrontShopperSession struct {
 	CanOrder bool `json:"canOrder"`
 }
 
-// String hides the token so a log line or %v cannot leak it.
+// String is the session without its token.
 func (s StorefrontShopperSession) String() string {
-	return "StorefrontShopperSession{ShopperToken:***, ExpiresAt:" + s.ExpiresAt + "}"
+	return fmt.Sprintf("%+v", s)
 }
 
 // StorefrontOrderStatus is an order's status (open enum).
