@@ -166,7 +166,7 @@ type JobChangedObject struct {
 	Status JobStatus `json:"status"`
 	// The rider who has the job. Null for a request, or while the job rests at a sorting centre, between two riders.
 	RiderID *string `json:"riderId"`
-	// What changed. For PAY, read the job. PAYMENT_MISSED: you accepted, the customer did not pay in time, and the request is open again. The rider who accepted can't accept it again; another rider of yours can, while the job lists them in offers. A collection sends separate STOPS and STATUS events. TRIP_PAY_REVIEW: staff decided about the pay of a failed pickup; read the job. This one can come after the job is over.
+	// What changed. For PAY, read the job. PAYMENT_MISSED: you accepted, the customer did not pay in time, and the request is open again. The rider who accepted can't accept it again; another rider of yours can, while the job lists them in offers. A collection sends separate STOPS and STATUS events. TRIP_PAY_REVIEW: staff decided about the pay of a failed pickup or drop-off; read the job. This one can come after the job is over.
 	Changes []JobChange `json:"changes"`
 	// Answer the request before this. Null for a job.
 	ExpiresAt *string `json:"expiresAt"`
@@ -319,7 +319,7 @@ type JobUnassignedData struct {
 }
 
 // JobChangedEvent: `job.changed`. The state, stops or pay of your job changed, or a request got more time or opened again.
-// Sent when: the job or one of its stops moves to another state, stops are added or removed, the pay changes, the deadline of a request moves, or an accepted request is not paid in time and opens again, or staff decide about the pay of a failed pickup. Not for a change that has its own event (assigned, cancelled, completed). A collection sends several events, first with STOPS and then with STATUS: read the job after each. With PAYMENT_MISSED and expiresAt null, none of your riders can take the job now; job.request_closed follows when the request ends.
+// Sent when: the job or one of its stops moves to another state, stops are added or removed, the pay changes, the deadline of a request moves, or an accepted request is not paid in time and opens again, or staff decide about the pay of a failed pickup or drop-off. Not for a change that has its own event (assigned, cancelled, completed). A collection sends several events, first with STOPS and then with STATUS: read the job after each. With PAYMENT_MISSED and expiresAt null, none of your riders can take the job now; job.request_closed follows when the request ends.
 type JobChangedEvent struct {
 	EventEnvelope
 	// Data is what the event says.

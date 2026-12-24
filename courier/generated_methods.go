@@ -188,11 +188,13 @@ func (c *CourierClient) CompleteStop(ctx context.Context, stopID string, body Co
 //
 // A failed drop-off adds a `RETURN` stop: take the goods back. A failed pickup skips the drop-offs that needed it, and ends the job (`CANCELLED`) when nothing is left. A return can't fail: contact support.
 //
-// Pay for a failed pickup. The trip can still earn pay. If only your API calls said where the rider was, and the rider's own Waysdrop app did not, staff check the trip before we pay it. We can also check other trips. While they check, `tripPay` is null and `tripPayReview` is:
+// Pay for a failed stop. The trip can still earn pay: to a failed pickup, and to a failed drop-off and back. If only your API calls said where the rider was, and the rider's own Waysdrop app did not, staff check the trip before we pay it. We can also check other trips to a pickup. While they check, `tripPay` is null and `tripPayReview` is:
 //
 //	{ "status": "UNDER_REVIEW", "amount": { "amountMinor": "50000", "currency": "NGN" } }
 //
-// You see it in this answer when the pickup fails at once, and always on the stop in `GetJob`, also after the job is over. You need to do nothing: `job.changed` comes when it is `APPROVED` (paid, and `tripPay` is filled in) or `REJECTED` (not paid). This check is not needed when the rider had the Waysdrop app open at the pickup.
+// You see it in this answer when the stop fails at once, and always on the stop in `GetJob`, also after the job is over. You need to do nothing: `job.changed` comes when it is `APPROVED` (paid, and `tripPay` is filled in) or `REJECTED` (not paid). This check is not needed when the rider had the Waysdrop app open at the stop, both on arriving and when it failed.
+//
+// A failed drop-off that waits still adds its `RETURN` stop at once: take the goods back as usual. Until staff approve, the job's `pay` leaves out the whole trip to that drop-off and back. A job that ends first is paid without it, and an approval pays it on its own.
 //
 // Permission: `jobs:run`.
 //
@@ -203,7 +205,7 @@ func (c *CourierClient) FailStop(ctx context.Context, stopID string, body FailSt
 
 // CreatePracticeJob: Make a practice job.
 //
-// Makes a request that two invented riders can take. It rings nobody and moves no money. Next: `ListJobRequests`.
+// Makes a request that the two invented riders can take, and your own practice riders who are ready (see Riders in practice). It rings nobody and moves no money. Next: `ListJobRequests`.
 //
 // 50 a day. Practice jobs are deleted after 7 days.
 //
@@ -268,7 +270,7 @@ func (c *CourierClient) InviteRider(ctx context.Context, body InviteRiderRequest
 
 // GetRider: One rider.
 //
-// By rider id, or by `invitationId` while nobody has accepted.
+// By rider id, or by `invitationId`: before they accept you get the open invitation, after it the rider, with their `id`.
 //
 // Permission: `riders:manage`.
 //

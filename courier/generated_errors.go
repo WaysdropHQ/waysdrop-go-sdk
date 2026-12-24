@@ -133,7 +133,7 @@ const (
 	// CodeSecretKeyInBrowser (status 403): The call came from a web page, where anyone can copy the key.
 	// What to do: Call from your server, and replace this key.
 	CodeSecretKeyInBrowser CourierErrorCode = "SECRET_KEY_IN_BROWSER"
-	// CodeServiceBusy (status 503): We cannot take this change right now. Reads still work.
+	// CodeServiceBusy (status 503): We cannot take this call right now. Reads often still work; in maintenance nothing does.
 	// What to do: Wait `Retry-After` seconds, then send the same request again (with the same `Idempotency-Key`, on the calls that take one). Nothing was done.
 	CodeServiceBusy CourierErrorCode = "SERVICE_BUSY"
 	// CodeStopsInvalidInput (status 400): A value cannot be used here, for example an old `location.capturedAt`, or a `code` at a pickup.
@@ -232,7 +232,7 @@ var CourierErrorCodes = map[CourierErrorCode]CourierErrorCodeInfo{
 	CodeRiderNotEligible:               {Status: 422, Meaning: "This rider cannot take the job or vehicle.", NextStep: "See `details.reason` (`RiderIneligibleReason`) and fix it, or choose another rider."},
 	CodeRiderNotFound:                  {Status: 404, Meaning: "No rider of yours has this id.", NextStep: "Use an `id` from `listRiders`. An invited rider has none until they accept."},
 	CodeSecretKeyInBrowser:             {Status: 403, Meaning: "The call came from a web page, where anyone can copy the key.", NextStep: "Call from your server, and replace this key."},
-	CodeServiceBusy:                    {Status: 503, Meaning: "We cannot take this change right now. Reads still work.", NextStep: "Wait `Retry-After` seconds, then send the same request again (with the same `Idempotency-Key`, on the calls that take one). Nothing was done."},
+	CodeServiceBusy:                    {Status: 503, Meaning: "We cannot take this call right now. Reads often still work; in maintenance nothing does.", NextStep: "Wait `Retry-After` seconds, then send the same request again (with the same `Idempotency-Key`, on the calls that take one). Nothing was done."},
 	CodeStopsInvalidInput:              {Status: 400, Meaning: "A value cannot be used here, for example an old `location.capturedAt`, or a `code` at a pickup.", NextStep: "Fix the field in `details.field`."},
 	CodeStopNotFound:                   {Status: 404, Meaning: "No such stop, or this rider does not have its job.", NextStep: "Read the job: check `riderId` and the stop ids."},
 	CodeStopOutOfOrder:                 {Status: 409, Meaning: "Another stop comes first.", NextStep: "Work on the job's `nextStopId`."},

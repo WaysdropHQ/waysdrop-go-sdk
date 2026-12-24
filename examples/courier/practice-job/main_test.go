@@ -95,8 +95,10 @@ func (p *practice) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		data = object{}
 	case call == "GET /practice/events":
 		data = object{"items": []any{
-			object{"id": "evt_2", "type": "job.completed", "data": object{"object": object{}}},
-			object{"id": "evt_1", "type": "job.requested", "data": object{"object": object{}}},
+			object{"id": "evt_4", "type": "job.completed", "data": object{"object": object{"id": "job-1"}}},
+			object{"id": "evt_3", "type": "job.cancelled", "data": object{"object": object{"id": "job-2"}}},
+			object{"id": "evt_2", "type": "rider.updated", "data": object{"object": object{"id": "rider-1"}}},
+			object{"id": "evt_1", "type": "job.requested", "data": object{"object": object{"id": "job-1"}}},
 		}}
 	default:
 		p.problems = append(p.problems, "unexpected "+call)
@@ -128,7 +130,7 @@ func TestTheExampleRunsAWholePracticeJob(t *testing.T) {
 		if completed != drops || !slices.Contains(stand.calls, "GET /stops/stop-0/pickup-code") {
 			t.Fatal(scenario, stand.calls)
 		}
-		for _, line := range []string{"Hello, Practice Riders", "150000 NGN", "Ada Example has the job", "The job is COMPLETED", "Events: job.requested, job.completed"} {
+		for _, line := range []string{"Hello, Practice Riders", "150000 NGN", "Ada Example has the job", "The job is COMPLETED", "Events: job.requested, job.completed\n"} {
 			if !strings.Contains(text, line) {
 				t.Error(scenario, "missing", line, text)
 			}

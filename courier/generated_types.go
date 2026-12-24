@@ -333,7 +333,7 @@ const (
 // TripPayReviewStatus: Where the check of the trip pay is.
 //
 // - `UNDER_REVIEW`: staff are checking it; nothing is paid yet. Next: `APPROVED` or `REJECTED`. Do: nothing, wait for `job.changed`
-// - `APPROVED`: final. It was paid to your company
+// - `APPROVED`: final. It is paid to your company: at once, or, for a drop-off approved while the job still runs, with the job's `pay`
 // - `REJECTED`: final. It is not paid. Contact support if you have a question
 // A newer API can send a value that is not listed here: always have a default.
 type TripPayReviewStatus string
@@ -687,7 +687,7 @@ type StopPackage struct {
 	PackageType string `json:"packageType"`
 }
 
-// TripPayReview: The check of the pay for a failed pickup.
+// TripPayReview: The check of the pay for a failed pickup or drop-off.
 type TripPayReview struct {
 	// Where the check is.
 	Status TripPayReviewStatus `json:"status"`
@@ -727,9 +727,9 @@ type JobStop struct {
 	CompletedAt *string `json:"completedAt"`
 	// Why it failed. Null unless it failed, or while `graceEndsAt` runs.
 	FailedReason *StopFailReason `json:"failedReason"`
-	// What the trip to this failed pickup earns, after commission. Null when it earns nothing, while staff check it, and when they reject it.
+	// What the trip to this failed stop earns, after commission. For a drop-off it is the way there and the way back, and it is set only if staff checked it: else that pay is just part of the job's `pay`. Null when it earns nothing, while staff check it, and when they reject it.
 	TripPay *MoneyWire `json:"tripPay"`
-	// Set when Waysdrop staff check that pay first. It stays here after the job is over. Null: no check.
+	// Set when Waysdrop staff check that pay first. It stays here after the job is over. Until they approve, the job's `pay` leaves it out. Null: no check.
 	TripPayReview *TripPayReview `json:"tripPayReview"`
 	// A failure was reported, and counts from this time. Until then the stop can still be completed. Null: none reported.
 	GraceEndsAt *string `json:"graceEndsAt"`
@@ -1030,9 +1030,9 @@ type StopActionResult struct {
 	ReturnStopIDs []string `json:"returnStopIds"`
 	// Drop-offs a failed pickup made pointless. Else empty.
 	SkippedStopIDs []string `json:"skippedStopIds"`
-	// What the trip to a failed pickup earns, after commission. Null when it earns nothing, while staff check it, and when they reject it.
+	// What the trip to a failed stop earns, after commission. For a drop-off, set only if staff checked it. Null when it earns nothing, while staff check it, and when they reject it.
 	TripPay *MoneyWire `json:"tripPay"`
-	// Set when Waysdrop staff check the trip pay of a failed pickup before paying it. Null: no check.
+	// Set when Waysdrop staff check the trip pay of a failed pickup or drop-off before paying it. A drop-off is checked when only your server said the rider was there. Null: no check.
 	TripPayReview *TripPayReview `json:"tripPayReview"`
 }
 
