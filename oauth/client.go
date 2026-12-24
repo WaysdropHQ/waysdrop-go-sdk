@@ -65,16 +65,16 @@ type ProfileSummary struct {
 }
 
 type UserInfo struct {
-	Sub              string           `json:"sub"`
-	Email            *string          `json:"email,omitempty"`
-	EmailVerified    *bool            `json:"email_verified,omitempty"`
-	Name             *string          `json:"name,omitempty"`
-	Picture          *string          `json:"picture,omitempty"`
-	Phone            *string          `json:"phone,omitempty"`
-	PhoneVerified    *bool            `json:"phone_verified,omitempty"`
-	PersonalProfile  *ProfileSummary  `json:"personal_profile,omitempty"`
-	StoreProfiles    []ProfileSummary `json:"store_profiles,omitempty"`
-	CourierProfiles  []ProfileSummary `json:"courier_profiles,omitempty"`
+	Sub             string           `json:"sub"`
+	Email           *string          `json:"email,omitempty"`
+	EmailVerified   *bool            `json:"email_verified,omitempty"`
+	Name            *string          `json:"name,omitempty"`
+	Picture         *string          `json:"picture,omitempty"`
+	Phone           *string          `json:"phone,omitempty"`
+	PhoneVerified   *bool            `json:"phone_verified,omitempty"`
+	PersonalProfile *ProfileSummary  `json:"personal_profile,omitempty"`
+	StoreProfiles   []ProfileSummary `json:"store_profiles,omitempty"`
+	CourierProfiles []ProfileSummary `json:"courier_profiles,omitempty"`
 }
 
 type PkcePair struct {
@@ -94,7 +94,7 @@ type ClientOptions struct {
 
 type Client struct {
 	clientID     string
-	clientSecret string
+	clientSecret secretValue
 	redirectURI  string
 	issuer       string
 	httpClient   *http.Client
@@ -174,6 +174,10 @@ func NewClient(opts ClientOptions) (*Client, error) {
 	if err := ValidateClientID(opts.ClientID); err != nil {
 		return nil, err
 	}
+	// Empty: a public app, which has no secret.
+	if !isPlainSecret(opts.ClientSecret) {
+		return nil, errors.New("waysdrop: the client secret has a space, a line break or another character that can't be in it. Copy it again")
+	}
 	issuer := opts.Issuer
 	if issuer == "" {
 		issuer = InferIssuer(opts.ClientID)
@@ -182,16 +186,12 @@ func NewClient(opts ClientOptions) (*Client, error) {
 	if timeout == 0 {
 		timeout = 30 * time.Second
 	}
-	hc := opts.HTTPClient
-	if hc == nil {
-		hc = &http.Client{Timeout: timeout}
-	}
 	return &Client{
 		clientID:     opts.ClientID,
-		clientSecret: opts.ClientSecret,
+		clientSecret: newSecretValue(opts.ClientSecret),
 		redirectURI:  opts.RedirectURI,
 		issuer:       strings.TrimRight(issuer, "/"),
-		httpClient:   hc,
+		httpClient:   safeHTTPClient(opts.HTTPClient, timeout),
 	}, nil
 }
 
@@ -218,8 +218,8 @@ func (c *Client) ExchangeCode(code, codeVerifier string) (*TokenResponse, error)
 		"redirect_uri": c.redirectURI,
 		"client_id":    c.clientID,
 	}
-	if c.clientSecret != "" {
-		body["client_secret"] = c.clientSecret
+	if secret := c.clientSecret.reveal(); secret != "" {
+		body["client_secret"] = secret
 	}
 	if codeVerifier != "" {
 		body["code_verifier"] = codeVerifier
@@ -237,8 +237,8 @@ func (c *Client) RefreshToken(refreshToken string) (*TokenResponse, error) {
 		"refresh_token": refreshToken,
 		"client_id":     c.clientID,
 	}
-	if c.clientSecret != "" {
-		body["client_secret"] = c.clientSecret
+	if secret := c.clientSecret.reveal(); secret != "" {
+		body["client_secret"] = secret
 	}
 	var out TokenResponse
 	if err := c.requestJSON(http.MethodPost, "/oauth/token", body, nil, &out); err != nil {
@@ -252,13 +252,17 @@ func (c *Client) RevokeToken(token string) error {
 		"token":     token,
 		"client_id": c.clientID,
 	}
-	if c.clientSecret != "" {
-		body["client_secret"] = c.clientSecret
+	if secret := c.clientSecret.reveal(); secret != "" {
+		body["client_secret"] = secret
 	}
 	return c.requestJSON(http.MethodPost, "/oauth/revoke", body, nil, &map[string]bool{})
 }
 
 func (c *Client) GetUserInfo(accessToken string) (*UserInfo, error) {
+	// Refused here and not repeated: an HTTP library can put a bad header in its error text.
+	if !isPlainSecret(accessToken) {
+		return nil, errors.New("waysdrop: the access token has a space, a line break or another character that can't be in it. Pass it exactly as the token response gave it")
+	}
 	headers := map[string]string{"Authorization": "Bearer " + accessToken}
 	var out UserInfo
 	if err := c.requestJSON(http.MethodGet, "/oauth/userinfo", nil, headers, &out); err != nil {
@@ -292,13 +296,20 @@ func (c *Client) requestJSON(method, path string, body map[string]string, header
 		return err
 	}
 	defer res.Body.Close()
+	if res.StatusCode >= 300 && res.StatusCode < 400 {
+		return &Error{StatusCode: res.StatusCode, Message: fmt.Sprintf("The answer is a redirect (status %d). It is not followed, because your client secret or token would go along.", res.StatusCode)}
+	}
+	// Neither the body nor a parser's words about it are repeated: we don't know who wrote it.
+	notOurs := &Error{StatusCode: res.StatusCode, Message: fmt.Sprintf("The answer (status %d) is not from the Waysdrop API.", res.StatusCode)}
 	raw, err := io.ReadAll(res.Body)
 	if err != nil {
-		return err
+		return notOurs
 	}
 	if res.StatusCode >= 400 {
 		var payload map[string]any
-		_ = json.Unmarshal(raw, &payload)
+		if json.Unmarshal(raw, &payload) != nil || payload == nil {
+			return notOurs
+		}
 		oerr := &Error{StatusCode: res.StatusCode}
 		if v, ok := payload["error"].(string); ok {
 			oerr.ErrorCode = v
@@ -314,8 +325,8 @@ func (c *Client) requestJSON(method, path string, body map[string]string, header
 	if len(raw) == 0 {
 		return nil
 	}
-	if err := json.Unmarshal(raw, out); err != nil {
-		return fmt.Errorf("decode oauth response: %w", err)
+	if json.Unmarshal(raw, out) != nil {
+		return notOurs
 	}
 	return nil
 }

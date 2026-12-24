@@ -97,6 +97,9 @@ var errShopperTokenRequired = errors.New("waysdrop: shopperToken is required: si
 func storefrontHeaders(opts StorefrontCallOptions, shopper shopperNeed, needIdempotency bool) (map[string]string, error) {
 	h := map[string]string{}
 	switch {
+	case !isPlainSecret(opts.ShopperToken):
+		// Not repeated: an HTTP library can put a bad header in its error text.
+		return nil, errors.New("waysdrop: shopperToken has a space, a line break or another character that can't be in it. Pass it exactly as Shoppers.Verify gave it")
 	case opts.ShopperToken != "":
 		h[shopperTokenHeader] = opts.ShopperToken
 	case shopper == shopperRequired:

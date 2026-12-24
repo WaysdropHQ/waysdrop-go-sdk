@@ -2,6 +2,19 @@
 
 ## 2.5.0 (API 3.1.0) - unreleased
 
+- **Courier API** as `courier.CourierClient` in `github.com/WaysdropHQ/waysdrop-go-sdk/v2/courier`, for courier companies with their own `wsc_` key. All 29 operations, each a method with the operation's own name (`acceptJob` is `AcceptJob`); practice jobs with a test key.
+    - Every write gets an `Idempotency-Key`, the same one on each retry. Lost connections, timeouts, `429`, a server that failed or was busy and `IDEMPOTENCY_REQUEST_IN_PROGRESS` are sent again, after `Retry-After`.
+    - `*courier.CourierError` with `Code`, `NextStep`, `StatusCode`, `Details`, `CorrelationID`, `RetryAfterSeconds` and `IdempotencyKey`, and `courier.IsCode`.
+    - Lists give one page with `Page()`, or every item with `Next()`, `Item()` and `Err()`.
+    - `UploadProof` and `UploadVehiclePhoto` take `courier.FileBytes`, `FileReader` or `FilePath`.
+    - `courier.ConstructCourierEvent` checks a webhook and gives one of nine typed events.
+    - The types are made from the API contract (`go run ./contract/generate`), with its words as comments.
+- **Safer Partner, Storefront and OAuth clients.** Nothing changes in names or in calls that worked before.
+    - A redirect is no longer followed, so the key, token or client secret can't go to another address. A `3xx` answer is an error with its status.
+    - `Options`, `Client`, `oauth.ClientOptions` and `oauth.Client` no longer show the key or client secret when printed, logged or serialised.
+    - An answer that is not JSON (a proxy's page) is `*waysdrop.Error` or `*oauth.Error` with the status, never a parser error or a silent success.
+    - Every call has a time limit (30 seconds), also with your own `HTTPClient` that has none.
+    - A shopper token, access token or `ClientSecret` with a space, line break or other character that can't be in it is refused before anything is sent, without repeating it.
 - **Price offers in the Storefront API.** `Storefront.PriceOffers`: `Bounds`, `Make`, `List`, `Get`, `Accept`, `Counter`, `Decline`, `Withdraw`. A signed-in shopper offers your store a lower price on a product whose `TakesPriceOffers` is true. Every call takes `opts.ShopperToken`; those that change something also take `opts.IdempotencyKey` and need a phone sign-in. Your store answers in Waysdrop.
 - **Buy at the agreed price.** `StorefrontBagItem.AtPriceOffer(offerID)` on the items of `Orders.Quote` and `Orders.Create`, when the offer's `CanOrder` is true. It is sold at the agreed price or refused (`PRICE_OFFER_UNAVAILABLE`), never at the full price instead. Quote lines and order items have `PriceSource` (`LIST`, `OFFER`, `PRICE_OFFER`) and `PriceOfferID`.
 - **Webhook `price_offer.updated`**, typed as `StorefrontWebhookData.PriceOffer`.
