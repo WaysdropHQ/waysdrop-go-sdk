@@ -13,7 +13,8 @@ import (
 // comment; a needed one that is missing or malformed fails before any request.
 type StorefrontCallOptions struct {
 	// ShopperToken is the token from Shoppers.Verify, sent as X-Shopper-Token
-	// (never in the URL, never logged).
+	// (never in the URL, never logged). It ends 30 minutes after its last use,
+	// at the latest 2 hours after sign-in.
 	ShopperToken string
 	// IdempotencyKey is ^[A-Za-z0-9_.:-]{1,255}$. Use one per write and reuse it on every retry.
 	IdempotencyKey string
@@ -42,6 +43,18 @@ type StorefrontListOffersParams struct {
 	Limit    int
 	Cursor   string
 	Currency string
+}
+
+// StorefrontListOrdersParams filters Orders.List. Zero values are left out.
+type StorefrontListOrdersParams struct {
+	Limit  int
+	Cursor string
+	// UpdatedSince keeps orders changed at or after this time (sent in UTC, ISO
+	// 8601). Keep it the same on every page.
+	UpdatedSince time.Time
+	// UpdatedSinceText is UpdatedSince as ISO 8601 text with a zone, such as
+	// 2026-12-10T10:00:00+01:00, sent as given. Set one of the two.
+	UpdatedSinceText string
 }
 
 // StorefrontAPI is the Storefront API (/api/stores, API 3.1.0): sell your own
@@ -73,10 +86,10 @@ type StorefrontCatalogue struct{ c *Client }
 // StorefrontStock reads a branch's stock and sets it row by row.
 type StorefrontStock struct{ c *Client }
 
-// StorefrontShoppers signs shoppers in with a one-time code.
+// StorefrontShoppers signs shoppers in with a one-time code, and out.
 type StorefrontShoppers struct{ c *Client }
 
-// StorefrontOrders quotes bags and places and reads orders.
+// StorefrontOrders quotes bags and places, lists and reads orders.
 type StorefrontOrders struct{ c *Client }
 
 // StorefrontReturns reads, quotes and books returns.
@@ -134,6 +147,12 @@ func storefrontSend[T any](c *Client, method, path string, body any, headers map
 		return zero, err
 	}
 	return decodeValue[T](raw)
+}
+
+// isoUTC is a time as the query fields take it: UTC, ISO 8601, to the
+// millisecond (cut, so a "since" filter never skips anything).
+func isoUTC(t time.Time) string {
+	return t.UTC().Format("2006-01-02T15:04:05.000Z")
 }
 
 // storePath is /api/stores/{storeId}rest with the id escaped.
@@ -203,7 +222,7 @@ func (s *StorefrontCatalogue) ListProducts(storeID string, params *StorefrontLis
 			v.Set("ids", strings.Join(params.IDs, ","))
 		}
 		if !params.UpdatedSince.IsZero() {
-			v.Set("updatedSince", params.UpdatedSince.UTC().Format("2006-01-02T15:04:05.000Z"))
+			v.Set("updatedSince", isoUTC(params.UpdatedSince))
 		}
 		if params.Currency != "" {
 			v.Set("currency", params.Currency)
@@ -250,7 +269,9 @@ func (s *StorefrontCatalogue) SyncProducts(storeID string, body StorefrontProduc
 // ---------------------------------------------------------------- stock
 
 // List is what a branch can sell now, per variant (GET .../branches/{branchId}/stock).
-// Pass the store's own id as branchID for the main store. 403 STORE_NOT_TRADING as GetStore.
+// Pass the store's own id as branchID for the main store. To sell from a branch,
+// order with the row's BranchVariantID, or its BranchProductID when that is nil.
+// 403 STORE_NOT_TRADING as GetStore.
 func (s *StorefrontStock) List(storeID, branchID string, page *StorefrontPageParams) (StorefrontPage[StorefrontBranchStock], error) {
 	return storefrontSend[StorefrontPage[StorefrontBranchStock]](s.c, "GET", withQuery(storePath(storeID, "/branches/"+url.PathEscape(branchID)+"/stock"), pageValues(page)), nil, nil)
 }
@@ -280,18 +301,35 @@ func (s *StorefrontShoppers) SendCode(storeID string, body StorefrontLoginCodeRe
 	return storefrontSend[StorefrontLoginCodeSent](s.c, "POST", storePath(storeID, "/shoppers/login-code"), body, nil)
 }
 
-// Verify signs the shopper in with the code (POST .../shoppers/verify) and returns the shopper token.
+// Verify signs the shopper in with the code (POST .../shoppers/verify) and
+// returns the shopper token. On staging the code is always 000000.
 func (s *StorefrontShoppers) Verify(storeID string, body StorefrontVerifyRequest) (StorefrontShopperSession, error) {
 	return storefrontSend[StorefrontShopperSession](s.c, "POST", storePath(storeID, "/shoppers/verify"), body, nil)
 }
 
-// Me is the signed-in shopper with their orders (GET .../shoppers/me). opts.ShopperToken is required.
+// Me is the signed-in shopper with their orders (GET .../shoppers/me).
+// opts.ShopperToken is required. The answer says when the token now ends.
 func (s *StorefrontShoppers) Me(storeID string, page *StorefrontPageParams, opts StorefrontCallOptions) (StorefrontShopper, error) {
 	h, err := storefrontHeaders(opts, shopperRequired, false)
 	if err != nil {
 		return StorefrontShopper{}, err
 	}
 	return storefrontSend[StorefrontShopper](s.c, "GET", withQuery(storePath(storeID, "/shoppers/me"), pageValues(page)), nil, h)
+}
+
+// SignOut ends this shopper token at once, on every route (POST
+// .../shoppers/sign-out). The shopper's other sign-ins stay. opts.ShopperToken
+// is required and checked before any request.
+//
+// 401 SHOPPER_TOKEN_INVALID means the token had ended already: treat the shopper
+// as signed out. After any other failure (503 SERVICE_BUSY, a lost connection)
+// the token may still work: call SignOut again.
+func (s *StorefrontShoppers) SignOut(storeID string, opts StorefrontCallOptions) (StorefrontSignedOut, error) {
+	h, err := storefrontHeaders(StorefrontCallOptions{ShopperToken: opts.ShopperToken}, shopperRequired, false)
+	if err != nil {
+		return StorefrontSignedOut{}, err
+	}
+	return storefrontSend[StorefrontSignedOut](s.c, "POST", storePath(storeID, "/shoppers/sign-out"), nil, h)
 }
 
 // ---------------------------------------------------------------- orders
@@ -316,7 +354,34 @@ func (s *StorefrontOrders) Create(storeID string, body StorefrontCreateOrderRequ
 	return storefrontSend[StorefrontOrderPlaced](s.c, "POST", storePath(storeID, "/orders"), body, h)
 }
 
-// Get is one order (GET .../orders/{orderId}). opts.ShopperToken is optional.
+// List is the orders of this store and its branches that were placed with any of
+// your account's API keys, newest first (GET .../orders). No shopper token, and
+// nothing about the shopper. Orders placed in the Waysdrop app are not in it.
+// params may be nil.
+//
+// To catch up after your server was down, set UpdatedSince to your last good
+// read, a minute earlier, and read every page with the same value. An order can
+// come twice: replace what you saved.
+func (s *StorefrontOrders) List(storeID string, params *StorefrontListOrdersParams) (StorefrontPage[StorefrontOrderListItem], error) {
+	v := url.Values{}
+	if params != nil {
+		addPage(v, params.Limit, params.Cursor)
+		since := params.UpdatedSinceText
+		if !params.UpdatedSince.IsZero() {
+			if since != "" {
+				return StorefrontPage[StorefrontOrderListItem]{}, errors.New("waysdrop: set UpdatedSince or UpdatedSinceText, not both")
+			}
+			since = isoUTC(params.UpdatedSince)
+		}
+		if since != "" {
+			v.Set("updatedSince", since)
+		}
+	}
+	return storefrontSend[StorefrontPage[StorefrontOrderListItem]](s.c, "GET", withQuery(storePath(storeID, "/orders"), v), nil, nil)
+}
+
+// Get is one order (GET .../orders/{orderId}). With opts.ShopperToken (optional):
+// that shopper's order. Without: only an order placed through your keys.
 func (s *StorefrontOrders) Get(storeID, orderID string, opts StorefrontCallOptions) (StorefrontOrder, error) {
 	h, err := storefrontHeaders(StorefrontCallOptions{ShopperToken: opts.ShopperToken}, shopperOptional, false)
 	if err != nil {

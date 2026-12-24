@@ -522,16 +522,17 @@ func TestStorefrontErrorsCarryTheCodeExtrasAndRetryAfter(t *testing.T) {
 	}
 }
 
-// 13. StorefrontErrorStatus agrees with MultiStopErrorStatus on shared codes.
+// 13. StorefrontErrorStatus agrees with MultiStopErrorStatus on shared codes,
+// except PRICING_UNAVAILABLE.
 func TestStorefrontErrorStatusAgreesWithMultiStop(t *testing.T) {
-	if len(waysdrop.StorefrontErrorStatus) != 45 {
+	if len(waysdrop.StorefrontErrorStatus) != 71 {
 		t.Errorf("%d entries", len(waysdrop.StorefrontErrorStatus))
 	}
 	for code, status := range waysdrop.StorefrontErrorStatus {
 		if status < 400 || status >= 600 {
 			t.Errorf("%s: status %d", code, status)
 		}
-		if shared, ok := waysdrop.MultiStopErrorStatus[code]; ok && shared != status {
+		if shared, ok := waysdrop.MultiStopErrorStatus[code]; ok && shared != status && code != "PRICING_UNAVAILABLE" {
 			t.Errorf("%s: storefront %d, multi-stop %d", code, status, shared)
 		}
 	}

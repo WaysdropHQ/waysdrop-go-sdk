@@ -67,11 +67,28 @@ case waysdrop.IsCode(err, "INSUFFICIENT_FUNDS"):
 case waysdrop.IsCode(err, "IDEMPOTENCY_REQUEST_IN_PROGRESS"):
     // Retry the same call, with the same key, after apiErr.RetryAfter.
 case errors.As(err, &apiErr):
-    log.Println(apiErr.StatusCode, apiErr.Code(), apiErr.Field(), apiErr.Reason(), apiErr.Message)
+    for _, f := range apiErr.FieldErrors {
+        log.Println(f.Field, f.Message)
+    }
+    log.Println(apiErr.StatusCode, apiErr.Code(), apiErr.Message, apiErr.NextStep, apiErr.CorrelationID)
 }
 ```
 
 `Code()` is `details.code` (`waysdrop.MultiStopErrorStatus` lists the multi-stop codes with their status), `Field()` and `Reason()` are `details.field` and `details.reason`, and `RetryAfter` comes from `Retry-After` (0 when absent). New codes can appear: fall back on `StatusCode`.
+
+`waysdrop.CommonErrorStatus` has the codes any `/api/*` call can return, `waysdrop.StorefrontErrorStatus` those of the Storefront API, and `waysdrop.DeliveryRequestErrorStatus` the two only `CreateDeliveryRequest` returns. `PRICING_UNAVAILABLE` is 422 on a delivery (sending it again does not help) and 503 on the Storefront (try again in a moment).
+
+| Status | `Code()` | What to do |
+| ------ | -------- | ---------- |
+| 400 | `VALIDATION_FAILED` | Fix the fields in `FieldErrors`. It is empty when no single field is wrong, such as a body that is not JSON: read `Message`. |
+| 401, 403 | `API_KEY_...`, `SECRET_KEY_IN_BROWSER` | The key is missing, wrong, expired, switched off or not allowed here. `NextStep` says what to do. |
+| 402 | `API_BILLING_UNPAID` | Top up your merchant wallet. |
+| 413, 415 | `PAYLOAD_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE` | Change the request. Sending it again does not help. |
+| 429 | `RATE_LIMITED`, `QUOTA_EXCEEDED` | Wait `RetryAfter`. |
+| 503 | `MAINTENANCE` | Nothing was done. Send it again after `RetryAfter`, with the same idempotency key. |
+| 503 | `SERVICE_BUSY` | The problem is on our side. Keep the key and the shopper token, and try again after `RetryAfter`, with the same idempotency key. |
+
+This client does not retry by itself. `NextStep` is for you and your team: don't show it to shoppers. Log `CorrelationID`, and send it to Waysdrop support when you need help.
 
 ---
 
@@ -129,6 +146,8 @@ pricing, err := client.GetPricing(map[string]any{
 | `GetDelivery(deliveryID, currency)`        | `GET /api/deliveries/:id`      | `DeliveryDetail, error`         |
 
 To make a retry of a create safe, use `CreateDeliveryRequestWithOptions` with one `IdempotencyKey` per delivery and send the same key on every retry: a repeat returns the first delivery and charges nothing again.
+
+The answer of a create has `Engine`, `Payment` (your part: `Status`, and on the first answer `Method`, `Reference`, `Due` and `Debits`) and `Quote.Total` (the whole fee, whoever pays it). All three are unset when `externalReference` matched an older delivery.
 
 ### Multi-stop deliveries
 
@@ -226,9 +245,11 @@ if delivery.IsV2() {
 | `Storefront.Shoppers.SendCode(storeID, body)`                       | `POST .../shoppers/login-code`          | `StorefrontLoginCodeSent, error`             |
 | `Storefront.Shoppers.Verify(storeID, body)`                         | `POST .../shoppers/verify`              | `StorefrontShopperSession, error`            |
 | `Storefront.Shoppers.Me(storeID, page, opts)`                       | `GET .../shoppers/me`                   | `StorefrontShopper, error`                   |
+| `Storefront.Shoppers.SignOut(storeID, opts)`                        | `POST .../shoppers/sign-out`            | `StorefrontSignedOut, error`                 |
 | `Storefront.Orders.Quote(storeID, body, opts)`                      | `POST .../quote`                        | `StorefrontBagQuote, error`                  |
 | `Storefront.Orders.Create(storeID, body, opts)`                     | `POST .../orders`                       | `StorefrontOrderPlaced, error`               |
 | `Storefront.Orders.Get(storeID, orderID, opts)`                     | `GET .../orders/{orderId}`              | `StorefrontOrder, error`                     |
+| `Storefront.Orders.List(storeID, params)`                           | `GET .../orders`                        | `StorefrontPage[StorefrontOrderListItem], error` |
 | `Storefront.PriceOffers.Bounds(storeID, item, opts)`               | `GET .../price-offers/bounds`           | `StorefrontPriceOfferBounds, error`          |
 | `Storefront.PriceOffers.Make(storeID, item, unitPriceMinor, opts)` | `POST .../price-offers`                 | `StorefrontPriceOffer, error`                |
 | `Storefront.PriceOffers.List(storeID, page, opts)`                 | `GET .../price-offers`                  | `StorefrontPage[StorefrontPriceOffer], error` |
@@ -238,9 +259,9 @@ if delivery.IsV2() {
 | `Storefront.Returns.Quote(storeID, orderID, body, opts)`            | `POST .../orders/{orderId}/return/quote` | `StorefrontReturnQuote, error`              |
 | `Storefront.Returns.Book(storeID, orderID, body, opts)`             | `POST .../orders/{orderId}/return`      | `StorefrontReturn, error`                    |
 
-`opts.ShopperToken` is needed by `Me`, `Orders.Create` and all of `Returns` and `PriceOffers`, optional on `Orders.Quote` and `Orders.Get`. `opts.IdempotencyKey` is needed by `SyncProducts`, `Stock.Set`, `Orders.Create`, `Returns.Book` and every `PriceOffers` call that changes something.
+`opts.ShopperToken` is needed by `Me`, `SignOut`, `Orders.Create` and all of `Returns` and `PriceOffers`, optional on `Orders.Quote` and `Orders.Get`. `opts.IdempotencyKey` is needed by `SyncProducts`, `Stock.Set`, `Orders.Create`, `Returns.Book` and every `PriceOffers` call that changes something.
 
-A store that is suspended, inactive or switched off answers `403 STORE_NOT_TRADING` on every call except `Catalogue.ListStores` (`waysdrop.IsCode(err, "STORE_NOT_TRADING")`).
+A store that is suspended, inactive or switched off answers `403 STORE_NOT_TRADING` (`waysdrop.IsCode(err, "STORE_NOT_TRADING")`). These calls still work: `Catalogue.ListStores`, `Shoppers.Me`, `Shoppers.SignOut`, `Orders.Get`, `Orders.List`, `Returns`, and reading price offers.
 
 ```go
 sf := client.Storefront
@@ -282,9 +303,70 @@ if waysdrop.IsCode(err, "TOTAL_CHANGED") {
 }
 ```
 
+**Sign-in.** A `ShopperToken` ends 30 minutes after its last use (`ExpiresAt`), and at the latest 2 hours after sign-in (`SessionEndsAt`). It never changes. On staging the sign-in code is always `000000`. When the shopper signs out of your site, end the token:
+
+```go
+_, err = sf.Shoppers.SignOut(storeID, waysdrop.StorefrontCallOptions{ShopperToken: session.ShopperToken})
+if err != nil && !waysdrop.IsCode(err, "SHOPPER_TOKEN_INVALID") {
+    // the token may still work: call SignOut again
+}
+// SHOPPER_TOKEN_INVALID: it had ended already, so the shopper is signed out
+```
+
+**Orders you missed.** Webhooks tell you when an order changes. If your server was down, ask for what changed since your last good read:
+
+```go
+params := &waysdrop.StorefrontListOrdersParams{
+    UpdatedSince: lastReadAt.Add(-time.Minute), // a minute back, so nothing is missed
+    Limit:        50,
+}
+for {
+    page, err := sf.Orders.List(storeID, params) // same UpdatedSince on every page
+    if err != nil {
+        return err
+    }
+    for _, order := range page.Items {
+        save(order) // an order can come twice: save by order.OrderID
+    }
+    if page.Page.NextCursor == nil {
+        break
+    }
+    params.Cursor = *page.Page.NextCursor
+}
+```
+
+It lists the orders of the store and its branches placed with any of your account's API keys, newest first, without anything about the shopper. `UpdatedSinceText` takes ISO 8601 text with a zone instead of a `time.Time`.
+
+**Match the payment.** `Orders.Create` gives a `CheckoutID` and a `PaymentReference`. Save them: the shopper comes back to your `ReturnURL` with `?ref=<paymentReference>`, and orders carry both. Coming back is not proof of payment: read the order.
+
+**Sell from a branch.** A product's own ids sell from the main store. To sell from a branch, quote and order with the ids of its stock row:
+
+```go
+rows, err := sf.Stock.List(storeID, branchID, nil)
+if err != nil {
+    return err
+}
+var items []waysdrop.StorefrontBagItem
+for _, row := range rows.Items {
+    if row.SKU == nil || *row.SKU != "BX-M-BLK" || row.StockState == waysdrop.StorefrontSoldOut {
+        continue
+    }
+    if row.BranchVariantID != nil {
+        items = append(items, waysdrop.BagItemVariant(*row.BranchVariantID, 1))
+    } else {
+        items = append(items, waysdrop.BagItemProduct(row.BranchProductID, 1))
+    }
+}
+fromBranch, err := sf.Orders.Quote(storeID, waysdrop.StorefrontQuoteRequest{Items: items}, waysdrop.StorefrontCallOptions{})
+if err != nil {
+    return err
+}
+log.Println(fromBranch.Totals.Total.AmountMinor)
+```
+
 - **One thing per request shape:** a stock row names one of `StockBySKU`, `StockByVariantID` and `StockByProductID`; a bag item is `BagItemVariant` (with an optional `WithProductID`) or `BagItemProduct`; a delivery is `StorefrontDeliveryNow` (no date or slot), `StorefrontScheduledDelivery` (date and slot, sent with speed `SCHEDULED`) or `StorefrontPickup` (branch and notes only); a sign-in contact is `StorefrontPhone` or `StorefrontEmail`. An invalid or empty one fails before any request.
 - **Row results are not errors:** `Stock.Set` and `Catalogue.SyncProducts` answer 200 even when rows fail; read each row's `Status` and `Error`.
-- **Errors:** `StorefrontErrorStatus` maps each `details.code` to its HTTP status; `(*Error).RetryAfter` is the `Retry-After` of a 429.
+- **Errors:** `StorefrontErrorStatus` maps each `details.code` to its HTTP status; `(*Error).RetryAfter` is the `Retry-After` of a 429 or a 503 that says how long to wait.
 - **Webhooks (v2):** `StorefrontWebhookEventTypes` (`product.updated`, `product.deleted`, `inventory.updated`, `offer.updated`, `store.updated`, `price_offer.updated`). Verify the signature of the raw body first, then `ParseStorefrontWebhookEvent(rawBody)` gives a `StorefrontWebhookEvent` whose `Data` has the one object that matches `Type`; `IsStorefrontWebhookEvent(event, typ)` checks the type only. An `inventory.updated` id is `<branchId>:<item id>`, not a UUID. On `store.updated`, read every list in `Data.Store.Reload` again.
 
 ### Wallet & payments
@@ -326,6 +408,8 @@ fmt.Println(envelope.Event, envelope.Data["trackingId"])
 Use `webhooks_middleware.go` for HTTP middleware integration.
 
 ### Webhooks v2
+
+On `order.*` and `payment.*`, `total` and the other amounts are in US dollars. What the shopper pays is in `charge`, in their currency. An `order.*` object also has `checkoutId` and `paymentReference`; `Storefront.Orders.Get` gives you the whole order, typed.
 
 An endpoint sends one of two formats. **v2** endpoints (managed under `/v2/webhooks/*`) carry a `Waysdrop-Signature` header and are verified with `VerifyWebhookV2` / `ConstructWebhookEventV2`. **Legacy** endpoints carry `x-waysdrop-signature` and use `VerifySignature` (above, unchanged). **Always verify the raw request body**: re-serializing JSON breaks the signature.
 

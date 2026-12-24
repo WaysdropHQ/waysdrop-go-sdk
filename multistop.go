@@ -651,8 +651,10 @@ type DeliveryListItem struct {
 // WalletDebitFx is the exchange rate a wallet debit used.
 type WalletDebitFx struct {
 	RateUsdToLocal *string `json:"rateUsdToLocal"`
-	Source         *string `json:"source"`
-	CapturedAt     *string `json:"capturedAt"`
+	// Deprecated: Waysdrop's own name for where the rate came from. It is still
+	// sent; don't use it.
+	Source     *string `json:"source"`
+	CapturedAt *string `json:"capturedAt"`
 }
 
 // WalletDebit is one wallet debit and what it covers.

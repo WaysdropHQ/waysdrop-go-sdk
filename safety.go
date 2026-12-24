@@ -112,8 +112,9 @@ func notOurs(res *http.Response) *Error {
 		message = fmt.Sprintf("The answer is a redirect (status %d). It is not followed, because your key would go along.", res.StatusCode)
 	}
 	return &Error{
-		StatusCode: res.StatusCode,
-		Message:    message,
-		RetryAfter: parseRetryAfter(res.Header.Get("Retry-After")),
+		StatusCode:    res.StatusCode,
+		Message:       message,
+		RetryAfter:    parseRetryAfter(res.Header.Get("Retry-After")),
+		CorrelationID: res.Header.Get(correlationHeader),
 	}
 }

@@ -241,6 +241,9 @@ func VerifyWebhookV2(rawBody []byte, header string, secrets []string, opts *Veri
 // adds types over time, so keep a default branch when you switch on it.
 // Dedupe on ID; drop an event whose Sequence is lower than one already applied
 // for the same data.object.object + data.object.id.
+//
+// On order.* and payment.* events, total and the other amounts are in US
+// dollars; charge is what the shopper pays, in their currency.
 type WebhookEventV2 struct {
 	ID         string          `json:"id"`
 	Type       string          `json:"type"`

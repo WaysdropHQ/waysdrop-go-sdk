@@ -139,7 +139,8 @@ func TestAShopperTokenWithASpaceIsRefusedWithoutSending(t *testing.T) {
 		options := waysdrop.StorefrontCallOptions{ShopperToken: token}
 		_, order := client.Storefront.Orders.Get("store", "order", options)
 		_, offer := client.Storefront.PriceOffers.Get("store", "offer", options)
-		for _, err := range []error{order, offer} {
+		_, signOut := client.Storefront.Shoppers.SignOut("store", options)
+		for _, err := range []error{order, offer, signOut} {
 			if err == nil || !strings.Contains(err.Error(), "shopperToken") || strings.Contains(err.Error(), "PRIVATE") {
 				t.Fatal(err)
 			}
@@ -204,7 +205,9 @@ func callsWithIDs(c *waysdrop.Client) map[string]func(id string) error {
 			_, err := sf.Shoppers.Verify(s, waysdrop.StorefrontVerifyRequest{Contact: waysdrop.StorefrontEmail("a@example.com")})
 			return err
 		},
-		"Shoppers.Me": func(s string) error { _, err := sf.Shoppers.Me(s, nil, read); return err },
+		"Shoppers.Me":      func(s string) error { _, err := sf.Shoppers.Me(s, nil, read); return err },
+		"Shoppers.SignOut": func(s string) error { _, err := sf.Shoppers.SignOut(s, read); return err },
+		"Orders.List":      func(s string) error { _, err := sf.Orders.List(s, nil); return err },
 		"Orders.Quote": func(s string) error {
 			_, err := sf.Orders.Quote(s, waysdrop.StorefrontQuoteRequest{}, read)
 			return err
