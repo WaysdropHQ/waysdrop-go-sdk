@@ -146,7 +146,7 @@ var StorefrontErrorStatus = map[string]int{
 	// The token has ended: sign the shopper in again. On SignOut, treat it as signed out.
 	"SHOPPER_TOKEN_INVALID": 401,
 	"INSUFFICIENT_FUNDS":    402,
-	// The next four: Waysdrop refuses this account a sign-in on your site. Don't send another code.
+	// The next five: Waysdrop refuses this account a sign-in on your site. Don't send another code.
 	"ACCOUNT_BANNED": 403,
 	// details.restorableUntil is set when the account can still be brought back.
 	"ACCOUNT_CLOSED":          403,
