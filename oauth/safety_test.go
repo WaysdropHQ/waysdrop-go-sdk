@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -127,6 +129,48 @@ func TestTheClientSecretIsNeverShown(t *testing.T) {
 	for _, shape := range []string{clientSecret, clientSecret[7:], fmt.Sprintf("%x", clientSecret)} {
 		if strings.Contains(text, shape) {
 			t.Fatal("the secret is shown")
+		}
+	}
+}
+
+func TestDiscoveryIsSafeWhenCallsRunAtOnce(t *testing.T) {
+	var asked atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked.Add(1)
+		_, _ = io.WriteString(w, `{"issuer":"x","authorization_endpoint":"https://x.example.com/a"}`)
+	}))
+	defer server.Close()
+	c := client(t, oauth.ClientOptions{Issuer: server.URL})
+	docs := make([]*oauth.DiscoveryDocument, 20)
+	var all sync.WaitGroup
+	for i := range docs {
+		all.Add(1)
+		go func() {
+			defer all.Done()
+			doc, err := c.GetDiscovery()
+			if err != nil {
+				t.Error(err)
+			}
+			docs[i] = doc
+		}()
+	}
+	all.Wait()
+	for _, doc := range docs {
+		if doc == nil || doc != docs[0] {
+			t.Fatal("not the one kept document")
+		}
+	}
+	before := asked.Load()
+	if _, err := c.GetDiscovery(); err != nil || asked.Load() != before {
+		t.Fatal("fetched again", err)
+	}
+}
+
+func TestABadIssuerIsAnErrorWhenTheClientIsMade(t *testing.T) {
+	for _, issuer := range []string{"://x", "api.example.com", "https://", "https://user:PRIVATE@x.example.com:port", "https://x.example.com?a=1"} {
+		c, err := oauth.NewClient(oauth.ClientOptions{ClientID: clientID, Issuer: issuer})
+		if err == nil || c != nil || strings.Contains(err.Error(), "PRIVATE") {
+			t.Error(issuer, err)
 		}
 	}
 }

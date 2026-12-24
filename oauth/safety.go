@@ -2,10 +2,13 @@ package oauth
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -34,6 +37,39 @@ func safeHTTPClient(given *http.Client, limit time.Duration) *http.Client {
 	}
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return &client
+}
+
+// discoveryCache keeps the discovery document for calls that run at once. The
+// lock is not held while it is fetched, so that one slow call holds up no other.
+type discoveryCache struct {
+	mu  sync.Mutex
+	doc *DiscoveryDocument
+}
+
+func (d *discoveryCache) get() *DiscoveryDocument {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.doc
+}
+
+// keep stores the first document that arrives, and gives the stored one.
+func (d *discoveryCache) keep(doc *DiscoveryDocument) *DiscoveryDocument {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.doc == nil {
+		d.doc = doc
+	}
+	return d.doc
+}
+
+// checkIssuer refuses an address that would make every call fail, or go
+// somewhere else. The address is not repeated: it may hold a password.
+func checkIssuer(issuer string) error {
+	u, err := url.Parse(issuer)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || strings.ContainsAny(issuer, "?#") {
+		return errors.New("waysdrop: Issuer must be a full address, such as https://api.waysdrop.com, without ? or #")
+	}
+	return nil
 }
 
 // isPlainSecret reports whether a token or secret is plain visible ASCII, as

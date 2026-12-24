@@ -15,6 +15,10 @@
     - An answer that is not JSON (a proxy's page) is `*waysdrop.Error` or `*oauth.Error` with the status, never a parser error or a silent success.
     - Every call has a time limit (30 seconds), also with your own `HTTPClient` that has none.
     - A shopper token, access token or `ClientSecret` with a space, line break or other character that can't be in it is refused before anything is sent, without repeating it.
+    - An id that is empty, `.` or `..` is refused, and `/`, `?` and `#` in an id are escaped, so an id can't reach another route (`CancelDeliveryRequest` and `DeletePackage` escaped nothing).
+    - `VerifyMiddleware` reads at most 1 MB (a larger body is `413`) and gives the body on to your handler, which used to get an empty one.
+    - A `BaseURL` or `Issuer` that is not a full `http` or `https` address is an error from `NewClient`, not a panic on the first call.
+    - `oauth.Client.GetDiscovery` is safe to call from several goroutines.
 - **Price offers in the Storefront API.** `Storefront.PriceOffers`: `Bounds`, `Make`, `List`, `Get`, `Accept`, `Counter`, `Decline`, `Withdraw`. A signed-in shopper offers your store a lower price on a product whose `TakesPriceOffers` is true. Every call takes `opts.ShopperToken`; those that change something also take `opts.IdempotencyKey` and need a phone sign-in. Your store answers in Waysdrop.
 - **Buy at the agreed price.** `StorefrontBagItem.AtPriceOffer(offerID)` on the items of `Orders.Quote` and `Orders.Create`, when the offer's `CanOrder` is true. It is sold at the agreed price or refused (`PRICE_OFFER_UNAVAILABLE`), never at the full price instead. Quote lines and order items have `PriceSource` (`LIST`, `OFFER`, `PRICE_OFFER`) and `PriceOfferID`.
 - **Webhook `price_offer.updated`**, typed as `StorefrontWebhookData.PriceOffer`.

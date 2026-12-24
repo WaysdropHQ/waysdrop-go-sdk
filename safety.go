@@ -2,9 +2,11 @@ package waysdrop
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -72,6 +74,33 @@ func (o Options) MarshalJSON() ([]byte, error) {
 // it cannot send in the text of its error.
 func isPlainSecret(value string) bool {
 	return !strings.ContainsFunc(value, func(r rune) bool { return r < '!' || r > '~' })
+}
+
+// checkBaseURL refuses an address that would make every call fail, or go
+// somewhere else. The address is not repeated: it may hold a password.
+func checkBaseURL(name, base string) error {
+	u, err := url.Parse(base)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
+		strings.ContainsAny(base, "?#") ||
+		// A path that is not written properly would be written again for each
+		// call, and an escaped "/" inside an id would then become a real one.
+		(u.RawPath != "" && u.EscapedPath() != u.RawPath) {
+		return errors.New("waysdrop: " + name + " must be a full address, such as https://api.waysdrop.com, without spaces, ? or #")
+	}
+	return nil
+}
+
+// checkPath refuses a call that an id would send to another route. Ids are
+// escaped where they are put in, so one can't add a "/"; an empty id, "." and
+// ".." are left, which a server may read as no step or a step up.
+func checkPath(path string) error {
+	route, _, _ := strings.Cut(path, "?")
+	for _, segment := range strings.Split(strings.TrimPrefix(route, "/"), "/") {
+		if segment == "" || segment == "." || segment == ".." {
+			return errors.New(`waysdrop: an id is empty, "." or "..", which would reach another route. Nothing was sent`)
+		}
+	}
+	return nil
 }
 
 // notOurs is the error for an answer that the Waysdrop API did not write: a

@@ -86,6 +86,9 @@ func NewClient(opts Options) (*Client, error) {
 	if base == "" {
 		base = InferBaseURL(opts.APIKey)
 	}
+	if err := checkBaseURL("BaseURL", strings.TrimRight(base, "/")); err != nil {
+		return nil, err
+	}
 	timeout := opts.Timeout
 	if timeout == 0 {
 		timeout = 30 * time.Second
@@ -230,7 +233,7 @@ func (c *Client) CreateDeliveryRequestWithOptions(body map[string]any, opts Crea
 }
 
 func (c *Client) CancelDeliveryRequest(deliveryID string) (CancelDeliveryResponse, error) {
-	raw, err := c.post("/api/request/"+deliveryID+"/cancel", map[string]any{}, "")
+	raw, err := c.post("/api/request/"+url.PathEscape(deliveryID)+"/cancel", map[string]any{}, "")
 	if err != nil {
 		return CancelDeliveryResponse{}, err
 	}
@@ -246,7 +249,7 @@ func (c *Client) CreateOrUpdatePackage(body map[string]any, currency string) (De
 }
 
 func (c *Client) DeletePackage(packageID string) error {
-	_, err := c.request("DELETE", "/api/package/"+packageID, nil, "", nil, nil)
+	_, err := c.request("DELETE", "/api/package/"+url.PathEscape(packageID), nil, "", nil, nil)
 	return err
 }
 
@@ -347,7 +350,13 @@ func (c *Client) post(path string, body map[string]any, currency string) (any, e
 // request sends one call. extraHeaders are set before api-key and Accept, so a
 // caller can never override auth.
 func (c *Client) request(method, path string, body any, currency string, query map[string]string, extraHeaders map[string]string) (any, error) {
-	u, _ := url.Parse(c.baseURL + path)
+	if err := checkPath(path); err != nil {
+		return nil, err
+	}
+	u, err := url.Parse(c.baseURL + path)
+	if err != nil {
+		return nil, errors.New("waysdrop: the call's address cannot be read. Check BaseURL")
+	}
 	if len(query) > 0 {
 		q := u.Query()
 		for k, v := range query {

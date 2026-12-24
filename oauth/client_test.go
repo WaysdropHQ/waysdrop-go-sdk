@@ -11,13 +11,13 @@ import (
 )
 
 type oauthFixture struct {
-	CodeVerifier string `json:"code_verifier"`
+	CodeVerifier  string `json:"code_verifier"`
 	CodeChallenge string `json:"code_challenge"`
-	ClientID string `json:"clientId"`
-	RedirectURI string `json:"redirectUri"`
-	Discovery struct {
+	ClientID      string `json:"clientId"`
+	RedirectURI   string `json:"redirectUri"`
+	Discovery     struct {
 		AuthorizationEndpoint string `json:"authorization_endpoint"`
-		Issuer string `json:"issuer"`
+		Issuer                string `json:"issuer"`
 	} `json:"discovery"`
 	TokenResponse struct {
 		AccessToken string `json:"access_token"`

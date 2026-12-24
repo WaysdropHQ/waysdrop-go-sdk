@@ -98,7 +98,7 @@ type Client struct {
 	redirectURI  string
 	issuer       string
 	httpClient   *http.Client
-	discovery    *DiscoveryDocument
+	discovery    *discoveryCache
 }
 
 func InferIssuer(clientID string) string {
@@ -186,7 +186,11 @@ func NewClient(opts ClientOptions) (*Client, error) {
 	if timeout == 0 {
 		timeout = 30 * time.Second
 	}
+	if err := checkIssuer(strings.TrimRight(issuer, "/")); err != nil {
+		return nil, err
+	}
 	return &Client{
+		discovery:    &discoveryCache{},
 		clientID:     opts.ClientID,
 		clientSecret: newSecretValue(opts.ClientSecret),
 		redirectURI:  opts.RedirectURI,
@@ -196,15 +200,14 @@ func NewClient(opts ClientOptions) (*Client, error) {
 }
 
 func (c *Client) GetDiscovery() (*DiscoveryDocument, error) {
-	if c.discovery != nil {
-		return c.discovery, nil
+	if doc := c.discovery.get(); doc != nil {
+		return doc, nil
 	}
 	var doc DiscoveryDocument
 	if err := c.requestJSON(http.MethodGet, "/oauth/.well-known/openid-configuration", nil, nil, &doc); err != nil {
 		return nil, err
 	}
-	c.discovery = &doc
-	return c.discovery, nil
+	return c.discovery.keep(&doc), nil
 }
 
 func (c *Client) BuildAuthorizeURL(scope, state string, pkce *PkcePair) (string, error) {
