@@ -141,6 +141,53 @@ type DeliveryDetail struct {
 	Outcome     *DropOutcome   `json:"outcome,omitempty"`
 }
 
+// DeliveryRequestPaymentStatus says where your part of the payment stands (open enum).
+type DeliveryRequestPaymentStatus string
+
+const (
+	// DeliveryRequestPaid: you paid, or you owe nothing (the recipient pays it all).
+	DeliveryRequestPaid DeliveryRequestPaymentStatus = "PAID"
+	// DeliveryRequestPending: the CHECKOUT is not paid yet.
+	DeliveryRequestPending DeliveryRequestPaymentStatus = "PENDING"
+)
+
+// DeliveryRequestDebit is what was taken from one wallet: Amount in the
+// wallet's currency, Covers in the delivery's.
+type DeliveryRequestDebit struct {
+	Amount MoneyWire `json:"amount"`
+	Covers MoneyWire `json:"covers"`
+}
+
+// DeliveryRequestPackageValue is the package value taken with the fee (payPackageValue).
+type DeliveryRequestPackageValue struct {
+	Amount MoneyWire              `json:"amount"`
+	Debits []DeliveryRequestDebit `json:"debits"`
+}
+
+// DeliveryRequestPayment is your part of the payment of a
+// CreateDeliveryRequest. A retry with the same IdempotencyKey can leave out
+// every field but Status.
+type DeliveryRequestPayment struct {
+	Status DeliveryRequestPaymentStatus `json:"status"`
+	// Method is how the delivery was paid. "" on a retry when you owed nothing.
+	Method PaymentMethod `json:"method,omitempty"`
+	// WalletChannel is MERCHANT when money was taken from your merchant wallet.
+	WalletChannel string `json:"walletChannel,omitempty"`
+	// Reference is as in the payment.* webhooks. "" when you owe nothing.
+	Reference string `json:"reference,omitempty"`
+	// Due is your part of the delivery fee; 0 when the recipient pays it all.
+	Due *MoneyWire `json:"due,omitempty"`
+	// Debits is what was taken from each wallet (WALLET).
+	Debits       []DeliveryRequestDebit       `json:"debits,omitempty"`
+	PackageValue *DeliveryRequestPackageValue `json:"packageValue,omitempty"`
+}
+
+// DeliveryRequestQuote is the price of the delivery. Total is the whole fee,
+// whoever pays it, in the delivery's currency; it can be nil.
+type DeliveryRequestQuote struct {
+	Total *MoneyWire `json:"total"`
+}
+
 type CreateDeliveryResponse struct {
 	ID               string           `json:"id"`
 	Status           string           `json:"status"`
@@ -154,10 +201,30 @@ type CreateDeliveryResponse struct {
 	ChargeAmount     float64          `json:"charge_amount,omitempty"`
 	AuthorizationURL string           `json:"authorization_url,omitempty"`
 	CheckoutURL      string           `json:"checkout_url,omitempty"`
+	// Engine, Payment and Quote are unset when externalReference matched an older delivery.
+	Engine  DeliveryEngine          `json:"engine,omitempty"`
+	Payment *DeliveryRequestPayment `json:"payment,omitempty"`
+	Quote   *DeliveryRequestQuote   `json:"quote,omitempty"`
 }
 
 type CancelDeliveryResponse struct {
 	Delivery map[string]string `json:"delivery"`
+}
+
+// CollectionLinkChannel is where a collection link went (open enum: ignore one you don't know).
+type CollectionLinkChannel string
+
+const (
+	CollectionLinkSMS      CollectionLinkChannel = "SMS"
+	CollectionLinkWhatsApp CollectionLinkChannel = "WHATSAPP"
+	CollectionLinkEmail    CollectionLinkChannel = "EMAIL"
+)
+
+// ResendCollectionLinkResponse is the answer of ResendCollectionLink.
+// ExpiresAt is when the new link stops working.
+type ResendCollectionLinkResponse struct {
+	SentTo    []CollectionLinkChannel `json:"sentTo"`
+	ExpiresAt string                  `json:"expiresAt"`
 }
 
 type MerchantWallet struct {

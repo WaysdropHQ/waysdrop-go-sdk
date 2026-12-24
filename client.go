@@ -29,8 +29,19 @@ type Error struct {
 	Quota      map[string]any
 	Path       string
 	// RetryAfter is the Retry-After response header (429, 409
-	// IDEMPOTENCY_REQUEST_IN_PROGRESS) when it is delta-seconds; 0 otherwise.
+	// IDEMPOTENCY_REQUEST_IN_PROGRESS, 503 SERVICE_BUSY and MAINTENANCE) when it
+	// is delta-seconds; 0 otherwise.
 	RetryAfter time.Duration
+	// FieldErrors is details.errors: what is wrong with a VALIDATION_FAILED
+	// request, one entry per problem. Empty on any other error, and when no
+	// single field is to blame (a body that is not JSON): Message says what is.
+	FieldErrors []FieldError
+	// NextStep is details.nextStep: what to do now, for you and your team. Don't
+	// show it to a shopper. "" when none was sent.
+	NextStep string
+	// CorrelationID is the id of this call. Log it, and send it to Waysdrop
+	// support. "" when none was sent.
+	CorrelationID string
 }
 
 func (e *Error) Error() string {
@@ -240,6 +251,22 @@ func (c *Client) CancelDeliveryRequest(deliveryID string) (CancelDeliveryRespons
 	return decodeValue[CancelDeliveryResponse](raw)
 }
 
+// ResendCollectionLink sends the pickup contact a new link to confirm the
+// courier's code (POST /api/deliveries/{deliveryId}/collection-link); the old
+// link stops working. For your own deliveries, with a secret key. Each
+// successful call is billed.
+//
+// At most 1 a minute and 5 a day per pickup: past that it is 429
+// COLLECTION_LINK_LIMIT, and (*Error).RetryAfter is the wait.
+// CollectionLinkErrorStatus lists the other codes.
+func (c *Client) ResendCollectionLink(deliveryID string) (ResendCollectionLinkResponse, error) {
+	raw, err := c.request("POST", "/api/deliveries/"+url.PathEscape(deliveryID)+"/collection-link", nil, "", nil, nil)
+	if err != nil {
+		return ResendCollectionLinkResponse{}, err
+	}
+	return decodeValue[ResendCollectionLinkResponse](raw)
+}
+
 func (c *Client) CreateOrUpdatePackage(body map[string]any, currency string) (DeliveryPackage, error) {
 	raw, err := c.post("/api/package", withCurrency(body, currency, c.displayCurrency), currency)
 	if err != nil {
@@ -389,7 +416,7 @@ func (c *Client) request(method, path string, body any, currency string, query m
 		req.Header.Set("Content-Type", "application/json")
 	}
 	if c.correlationID != "" {
-		req.Header.Set("X-Correlation-Id", c.correlationID)
+		req.Header.Set(correlationHeader, c.correlationID)
 	}
 
 	resp, err := c.httpClient.Do(req)
@@ -424,15 +451,23 @@ func (c *Client) request(method, path string, body any, currency string, query m
 			statusCode = int(sc)
 		}
 		details, _ := parsed["details"].(map[string]any)
+		nextStep, _ := details["nextStep"].(string)
+		callID, _ := parsed["correlationId"].(string)
+		if callID == "" {
+			callID = resp.Header.Get(correlationHeader)
+		}
 		quota, _ := parsed["quota"].(map[string]any)
 		pathVal, _ := parsed["path"].(string)
 		return nil, newAPIError(&Error{
-			StatusCode: statusCode,
-			Message:    msg,
-			Details:    details,
-			Quota:      quota,
-			Path:       pathVal,
-			RetryAfter: parseRetryAfter(resp.Header.Get("Retry-After")),
+			StatusCode:    statusCode,
+			Message:       msg,
+			Details:       details,
+			Quota:         quota,
+			Path:          pathVal,
+			RetryAfter:    parseRetryAfter(resp.Header.Get("Retry-After")),
+			FieldErrors:   fieldErrorsOf(details["errors"]),
+			NextStep:      nextStep,
+			CorrelationID: callID,
 		})
 	}
 

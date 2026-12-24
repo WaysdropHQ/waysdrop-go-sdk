@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -69,6 +70,54 @@ func (o Options) MarshalJSON() ([]byte, error) {
 	}{key, o.BaseURL, o.Timeout, o.DisplayCurrency, o.CorrelationID})
 }
 
+// hide is a secret as it is printed: never shown. An unset one still shows as empty.
+func hide(value string) string {
+	if value == "" {
+		return ""
+	}
+	return redacted
+}
+
+// Format prints the options without the shopper token, whatever the verb.
+func (o StorefrontCallOptions) Format(f fmt.State, verb rune) {
+	type callOptionsView StorefrontCallOptions
+	view := callOptionsView(o)
+	view.ShopperToken = hide(view.ShopperToken)
+	fmt.Fprintf(f, fmt.FormatString(f, verb), view)
+}
+
+// LogValue keeps the shopper token out of log/slog, whose JSON handler does not use Format.
+func (o StorefrontCallOptions) LogValue() slog.Value {
+	return slog.StringValue(fmt.Sprintf("%+v", o))
+}
+
+// Format prints the session without the shopper token, whatever the verb. Its
+// JSON keeps the token, so that you can save it.
+func (s StorefrontShopperSession) Format(f fmt.State, verb rune) {
+	type sessionView StorefrontShopperSession
+	view := sessionView(s)
+	view.ShopperToken = hide(view.ShopperToken)
+	fmt.Fprintf(f, fmt.FormatString(f, verb), view)
+}
+
+// LogValue keeps the shopper token out of log/slog, whose JSON handler does not use Format.
+func (s StorefrontShopperSession) LogValue() slog.Value {
+	return slog.StringValue(s.String())
+}
+
+// Format prints the request without the sign-in code, whatever the verb.
+func (r StorefrontVerifyRequest) Format(f fmt.State, verb rune) {
+	type verifyView StorefrontVerifyRequest
+	view := verifyView(r)
+	view.Code = hide(view.Code)
+	fmt.Fprintf(f, fmt.FormatString(f, verb), view)
+}
+
+// LogValue keeps the sign-in code out of log/slog.
+func (r StorefrontVerifyRequest) LogValue() slog.Value {
+	return slog.StringValue(fmt.Sprintf("%+v", r))
+}
+
 // isPlainSecret reports whether a token is plain visible ASCII, as all that
 // Waysdrop issues are. Check before sending: an HTTP library can put a header
 // it cannot send in the text of its error.
@@ -112,8 +161,9 @@ func notOurs(res *http.Response) *Error {
 		message = fmt.Sprintf("The answer is a redirect (status %d). It is not followed, because your key would go along.", res.StatusCode)
 	}
 	return &Error{
-		StatusCode: res.StatusCode,
-		Message:    message,
-		RetryAfter: parseRetryAfter(res.Header.Get("Retry-After")),
+		StatusCode:    res.StatusCode,
+		Message:       message,
+		RetryAfter:    parseRetryAfter(res.Header.Get("Retry-After")),
+		CorrelationID: res.Header.Get(correlationHeader),
 	}
 }

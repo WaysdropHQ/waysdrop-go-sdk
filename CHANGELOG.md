@@ -23,6 +23,18 @@
 - **Buy at the agreed price.** `StorefrontBagItem.AtPriceOffer(offerID)` on the items of `Orders.Quote` and `Orders.Create`, when the offer's `CanOrder` is true. It is sold at the agreed price or refused (`PRICE_OFFER_UNAVAILABLE`), never at the full price instead. Quote lines and order items have `PriceSource` (`LIST`, `OFFER`, `PRICE_OFFER`) and `PriceOfferID`.
 - **Webhook `price_offer.updated`**, typed as `StorefrontWebhookData.PriceOffer`.
 - New error codes: `PRICE_OFFER_NOT_FOUND`, `PRICE_OFFER_CHANGED`, `PRICE_OFFER_REFUSED`, `PRICE_OFFER_LIMIT`, `PRICE_OFFER_UNAVAILABLE`, `PRICE_OFFER_IN_USE`.
+- **Your orders, without a shopper.** `Storefront.Orders.List(storeID, params)`: the orders of a store and its branches placed with any of your API keys, newest first. Use `UpdatedSince` (or `UpdatedSinceText`) to catch up after your server was down.
+- **Sign a shopper out.** `Storefront.Shoppers.SignOut(storeID, opts)` ends the token at once.
+- **How long a sign-in lasts.** A shopper token ends 30 minutes after its last use, at the latest 2 hours after sign-in: `ExpiresAt` and `SessionEndsAt` on `Shoppers.Verify` and `Shoppers.Me`.
+- **Sell from a branch.** Stock rows have `BranchProductID` and `BranchVariantID`: quote and order with them.
+- **Match payments.** `CheckoutID` and `PaymentReference` on placed orders, order lists and orders.
+- **Clearer errors.** `*waysdrop.Error` has `FieldErrors` (each wrong field of a `VALIDATION_FAILED`), `NextStep` and `CorrelationID`. `CommonErrorStatus` lists the codes any `/api/*` call can return. `StorefrontErrorStatus` has every code a quote, an order, a sign-in or a price offer can answer; `PRICING_UNAVAILABLE` is 503 there, and 422 on deliveries and return quotes. `DeliveryRequestErrorStatus` has the two codes only `CreateDeliveryRequest` returns.
+- **`CreateDeliveryRequest` answers are typed further:** `Engine`, `Payment` (`*DeliveryRequestPayment`) and `Quote`.
+- **Deprecated:** `WalletDebitFx.Source` on `CreateMultiStopDelivery`. It is still sent; don't use it.
+- Also new on Storefront answers: `ClosedUntil` on stores and branches, `ClosedUntil` and `ClosedUntilLabel` on a quote's `Opening`, `Lon()` on a branch's `Location`, `Kind` on a quote's offers and progress, and the refund states `RefundDeclined` and `RefundNeedsSupport`.
+- **Secrets stay out of logs.** Printing or `log/slog` logging never shows the shopper token (`StorefrontCallOptions`, `StorefrontShopperSession`), the sign-in code (`StorefrontVerifyRequest`), the OAuth tokens and PKCE verifier (`oauth.TokenResponse`, `oauth.PkcePair`) or the pickup and receiver codes (`courier.PickupCode`, `courier.CompleteStopRequest`). Their JSON is unchanged.
+- **Resend the collection link.** `ResendCollectionLink(deliveryID)` sends the pickup contact a new link to confirm the courier's code, at most 1 a minute and 5 a day per pickup. Codes: `CollectionLinkErrorStatus`.
+- Docs: `STORE_NOT_TRADING` does not stop reading orders, returns, price offer reads, `Shoppers.Me` or `Shoppers.SignOut`.
 
 ## 2.4.0 (API 3.1.0) - 2026-12-23
 

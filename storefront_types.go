@@ -3,6 +3,7 @@ package waysdrop
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 )
 
 // Types of the Storefront API (client.Storefront, /api/stores, API 3.1.0).
@@ -75,9 +76,13 @@ type StorefrontOpeningDay struct {
 
 // StorefrontHours is shared by stores and branches. OpenNow is nil when unknown.
 type StorefrontHours struct {
-	OpenNow      *bool                  `json:"openNow"`
-	TakingOrders bool                   `json:"takingOrders"`
-	OpensAt      *string                `json:"opensAt"`
+	OpenNow *bool `json:"openNow"`
+	// TakingOrders is false while suspended, switched off or "Unavailable", and
+	// during a planned holiday.
+	TakingOrders bool    `json:"takingOrders"`
+	OpensAt      *string `json:"opensAt"`
+	// ClosedUntil is when it opens again after a planned holiday; else nil.
+	ClosedUntil  *string                `json:"closedUntil"`
 	Timezone     string                 `json:"timezone"`
 	OpeningHours []StorefrontOpeningDay `json:"openingHours"`
 }
@@ -137,6 +142,10 @@ type StorefrontLatLng struct {
 	Lat float64 `json:"lat"`
 	Lng float64 `json:"lng"`
 }
+
+// Lon is the longitude under the name delivery addresses use (the API's lon).
+// It is the same value as Lng.
+func (p StorefrontLatLng) Lon() float64 { return p.Lng }
 
 // StorefrontBranch is a place the store sells from. Main is true for the store itself.
 type StorefrontBranch struct {
@@ -290,13 +299,21 @@ type StorefrontOffer struct {
 // ---------------------------------------------------------------- stock
 
 // StorefrontBranchStock is what a branch can sell now, for one variant (or one product without variants).
-// ProductID and VariantID are nil for an item only the branch sells.
+// ProductID and VariantID are the store's own ids, nil for an item only the
+// branch sells; VariantID is also nil for a product without variants.
+//
+// To sell from this branch, quote and order with BranchVariantID, or with
+// BranchProductID when that is nil. The store's own ids sell from the main store.
 type StorefrontBranchStock struct {
-	ProductID  *string              `json:"productId"`
-	VariantID  *string              `json:"variantId"`
-	SKU        *string              `json:"sku"`
-	Available  *int                 `json:"available"`
-	StockState StorefrontStockState `json:"stockState"`
+	ProductID *string `json:"productId"`
+	VariantID *string `json:"variantId"`
+	// BranchProductID is this branch's own id for the product.
+	BranchProductID string `json:"branchProductId"`
+	// BranchVariantID is this branch's own id for the variant; nil without variants.
+	BranchVariantID *string              `json:"branchVariantId"`
+	SKU             *string              `json:"sku"`
+	Available       *int                 `json:"available"`
+	StockState      StorefrontStockState `json:"stockState"`
 }
 
 // StorefrontStockRow sets one item's count. It names exactly one of a SKU, a
@@ -642,6 +659,7 @@ type StorefrontScheduledDelivery struct {
 }
 
 // StorefrontPickup is collection at a branch; it takes only a branch id and notes.
+// Every item must be sold by that branch: use its own ids (StorefrontBranchStock).
 type StorefrontPickup struct {
 	BranchID string
 	Notes    string
@@ -710,7 +728,8 @@ type StorefrontBagLineIssue struct {
 	Code      StorefrontLineIssueCode `json:"code"`
 	Message   string                  `json:"message"`
 	Available *int                    `json:"available"`
-	// Reason is set on PRICE_OFFER_UNAVAILABLE: what is wrong with the price offer.
+	// Reason is set on PRICE_OFFER_UNAVAILABLE: what is wrong with the price
+	// offer. "" (sent as null) on any other issue.
 	Reason StorefrontPriceOfferMissReason `json:"reason,omitempty"`
 }
 
@@ -788,6 +807,11 @@ type StorefrontShipmentOpening struct {
 	IsOpenNow  *bool   `json:"isOpenNow"`
 	OpensAt    *string `json:"opensAt"`
 	OpensLabel *string `json:"opensLabel"`
+	// ClosedUntil is when the seller is back from a planned holiday; it takes no
+	// orders until then. nil otherwise.
+	ClosedUntil *string `json:"closedUntil"`
+	// ClosedUntilLabel is the same in the seller's time, ready to show.
+	ClosedUntilLabel *string `json:"closedUntilLabel"`
 }
 
 // StorefrontShipmentPickup says whether the shipment can be collected, and where.
@@ -847,9 +871,12 @@ const (
 
 // StorefrontAppliedOffer is an offer or code that took money off the bag.
 type StorefrontAppliedOffer struct {
-	ID       *string             `json:"id"`
-	Name     *string             `json:"name"`
-	Code     *string             `json:"code"`
+	ID   *string `json:"id"`
+	Name *string `json:"name"`
+	Code *string `json:"code"`
+	// Kind is how it works, as in the list of offers.
+	Kind StorefrontOfferKind `json:"kind"`
+	// Mechanic is the same as Kind, under its first name.
 	Mechanic StorefrontOfferKind `json:"mechanic"`
 	Saving   MoneyWire           `json:"saving"`
 }
@@ -863,7 +890,10 @@ type StorefrontRefusedCode struct {
 
 // StorefrontOfferProgress says how close the bag is to an offer.
 type StorefrontOfferProgress struct {
-	OfferID     string              `json:"offerId"`
+	OfferID string `json:"offerId"`
+	// Kind is how it works, as in the list of offers.
+	Kind StorefrontOfferKind `json:"kind"`
+	// Mechanic is the same as Kind, under its first name.
 	Mechanic    StorefrontOfferKind `json:"mechanic"`
 	Text        string              `json:"text"`
 	MoreUnits   *int                `json:"moreUnits"`
@@ -967,7 +997,8 @@ type StorefrontLoginCodeSent struct {
 	ExpiresInSeconds int                        `json:"expiresInSeconds"`
 }
 
-// StorefrontVerifyRequest is the body of Shoppers.Verify: the same contact as SendCode, the loginId and the 6-digit code.
+// StorefrontVerifyRequest is the body of Shoppers.Verify: the same contact as
+// SendCode, the loginId and the 6-digit code. On staging the code is always 000000.
 type StorefrontVerifyRequest struct {
 	Contact StorefrontContact
 	LoginID string
@@ -985,15 +1016,24 @@ func (r StorefrontVerifyRequest) MarshalJSON() ([]byte, error) {
 
 // StorefrontShopperSession is the answer of Shoppers.Verify. Keep ShopperToken
 // server side and pass it per call; it is sent as the X-Shopper-Token header.
+// It works only with this API key and store, and it never changes. It ends 30
+// minutes after its last use, at the latest 2 hours after sign-in, or at once
+// with Shoppers.SignOut.
 type StorefrontShopperSession struct {
 	ShopperToken string `json:"shopperToken"`
-	ExpiresAt    string `json:"expiresAt"`
-	CanOrder     bool   `json:"canOrder"`
+	// ExpiresAt is when the token ends if it is not used again. Every call with
+	// the token moves it, never past SessionEndsAt.
+	ExpiresAt string `json:"expiresAt"`
+	// SessionEndsAt is when it ends however much it is used.
+	SessionEndsAt string `json:"sessionEndsAt"`
+	// CanOrder is false for an email sign-in, which can read orders but not
+	// order or book a return.
+	CanOrder bool `json:"canOrder"`
 }
 
-// String hides the token so a log line or %v cannot leak it.
+// String is the session without its token.
 func (s StorefrontShopperSession) String() string {
-	return "StorefrontShopperSession{ShopperToken:***, ExpiresAt:" + s.ExpiresAt + "}"
+	return fmt.Sprintf("%+v", s)
 }
 
 // StorefrontOrderStatus is an order's status (open enum).
@@ -1032,15 +1072,39 @@ type StorefrontOrderSummary struct {
 	PlacedAt    string                   `json:"placedAt"`
 	Total       MoneyWire                `json:"total"`
 	Payment     StorefrontPaymentState   `json:"payment"`
+	// CheckoutID is the payment this order belongs to: orders paid together
+	// share it, and the webhooks carry it. nil on an old order.
+	CheckoutID *string `json:"checkoutId"`
+	// PaymentReference is the ref your return page gets. Orders paid together
+	// share it. nil on an old order.
+	PaymentReference *string `json:"paymentReference"`
+}
+
+// StorefrontOrderListItem is one order of Orders.List.
+type StorefrontOrderListItem struct {
+	StorefrontOrderSummary
+	// UpdatedAt is the last change to the order, its delivery or its refund:
+	// what UpdatedSince asks.
+	UpdatedAt string `json:"updatedAt"`
 }
 
 // StorefrontShopper is the signed-in shopper with their orders (a page).
 type StorefrontShopper struct {
-	Name     *string                                `json:"name"`
-	Phone    *string                                `json:"phone"`
-	Email    *string                                `json:"email"`
-	CanOrder bool                                   `json:"canOrder"`
-	Orders   StorefrontPage[StorefrontOrderSummary] `json:"orders"`
+	Name  *string `json:"name"`
+	Phone *string `json:"phone"`
+	Email *string `json:"email"`
+	// CanOrder is false for an email sign-in.
+	CanOrder bool `json:"canOrder"`
+	// ExpiresAt is when the token ends if it is not used again, as this call left it.
+	ExpiresAt string `json:"expiresAt"`
+	// SessionEndsAt is when it ends however much it is used: 2 hours after sign-in.
+	SessionEndsAt string                                 `json:"sessionEndsAt"`
+	Orders        StorefrontPage[StorefrontOrderSummary] `json:"orders"`
+}
+
+// StorefrontSignedOut is the answer of Shoppers.SignOut. SignedOut is always true.
+type StorefrontSignedOut struct {
+	SignedOut bool `json:"signedOut"`
 }
 
 // ---------------------------------------------------------------- orders
@@ -1054,8 +1118,11 @@ type StorefrontCreateOrderRequest struct {
 	ExpectedTotalMinor string              `json:"expectedTotalMinor"`
 	Currency           string              `json:"currency"`
 	PayOnDelivery      *bool               `json:"payOnDelivery,omitempty"`
-	ReturnURL          string              `json:"returnUrl"`
-	CancelURL          string              `json:"cancelUrl"`
+	// ReturnURL is where the payment page sends the shopper, with
+	// ?ref=<PaymentReference> added. Coming back is not proof of payment: read
+	// the order.
+	ReturnURL string `json:"returnUrl"`
+	CancelURL string `json:"cancelUrl"`
 }
 
 // StorefrontPlacedOrder is one order of a placed bag (one per branch).
@@ -1069,13 +1136,18 @@ type StorefrontPlacedOrder struct {
 
 // StorefrontOrderPlaced is the answer of Orders.Create. Send the shopper to PaymentURL when it is set.
 type StorefrontOrderPlaced struct {
-	Orders        []StorefrontPlacedOrder `json:"orders"`
-	Total         MoneyWire               `json:"total"`
-	DueNow        MoneyWire               `json:"dueNow"`
-	DueOnDelivery MoneyWire               `json:"dueOnDelivery"`
-	PaymentURL    *string                 `json:"paymentUrl"`
-	CancelURLUsed *bool                   `json:"cancelUrlUsed"`
-	PayBefore     *string                 `json:"payBefore"`
+	Orders []StorefrontPlacedOrder `json:"orders"`
+	// CheckoutID is the payment these orders share. Orders and webhooks carry it too.
+	CheckoutID string `json:"checkoutId"`
+	// PaymentReference is the ref your return page gets. Save it, with
+	// CheckoutID, to match the shopper who comes back. It can be nil.
+	PaymentReference *string   `json:"paymentReference"`
+	Total            MoneyWire `json:"total"`
+	DueNow           MoneyWire `json:"dueNow"`
+	DueOnDelivery    MoneyWire `json:"dueOnDelivery"`
+	PaymentURL       *string   `json:"paymentUrl"`
+	CancelURLUsed    *bool     `json:"cancelUrlUsed"`
+	PayBefore        *string   `json:"payBefore"`
 }
 
 // StorefrontPreparation is the store's progress on an order (open enum).
@@ -1177,6 +1249,8 @@ type StorefrontReturnFee struct {
 }
 
 // StorefrontRefundStatus is where a refund stands (open enum).
+// DUE: the refund is on its way. DECLINED: no refund. NEEDS_SUPPORT: Waysdrop
+// support is finishing it by hand, so it is not a "no".
 type StorefrontRefundStatus string
 
 const (
@@ -1184,6 +1258,8 @@ const (
 	RefundDisputed      StorefrontRefundStatus = "DISPUTED"
 	RefundDue           StorefrontRefundStatus = "DUE"
 	RefundRefunded      StorefrontRefundStatus = "REFUNDED"
+	RefundDeclined      StorefrontRefundStatus = "DECLINED"
+	RefundNeedsSupport  StorefrontRefundStatus = "NEEDS_SUPPORT"
 )
 
 // StorefrontReturnItem is an order line that can be returned.
