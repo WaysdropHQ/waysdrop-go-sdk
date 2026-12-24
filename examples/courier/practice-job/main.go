@@ -117,11 +117,35 @@ func run(ctx context.Context, scenario courier.PracticeScenario) error {
 	}
 	var types []string
 	for _, event := range events.Items {
-		types = append(types, string(event.Envelope().Type))
+		if jobOf(event) == created.JobID {
+			types = append(types, string(event.Envelope().Type))
+		}
 	}
 	slices.Reverse(types) // the newest comes first
 	fmt.Println("Events:", strings.Join(types, ", "))
 	return nil
+}
+
+// jobOf is the job an event is about, or "" when it is not about a job.
+func jobOf(event courier.CourierEvent) string {
+	switch e := event.(type) {
+	case *courier.JobRequestedEvent:
+		return e.Data.Object.ID
+	case *courier.JobRequestClosedEvent:
+		return e.Data.Object.ID
+	case *courier.JobAssignedEvent:
+		return e.Data.Object.ID
+	case *courier.JobUnassignedEvent:
+		return e.Data.Object.ID
+	case *courier.JobChangedEvent:
+		return e.Data.Object.ID
+	case *courier.JobCancelledEvent:
+		return e.Data.Object.ID
+	case *courier.JobCompletedEvent:
+		return e.Data.Object.ID
+	default:
+		return ""
+	}
 }
 
 func findRequest(ctx context.Context, client *courier.CourierClient, jobID string) (courier.JobRequest, error) {

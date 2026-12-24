@@ -1,6 +1,8 @@
 # Changelog
 
-## 2.5.0 (API 3.1.0) - unreleased
+## 2.5.0 (API 3.1.0) - 2026-12-24
+
+2.4.0 was not published on its own; its changes are in 2.5.0.
 
 - **Courier API** as `courier.CourierClient` in `github.com/WaysdropHQ/waysdrop-go-sdk/v2/courier`, for courier companies with their own `wsc_` key. All 29 operations, each a method with the operation's own name (`acceptJob` is `AcceptJob`); practice jobs with a test key.
     - Every write gets an `Idempotency-Key`, the same one on each retry. Lost connections, timeouts, `429`, a server that failed or was busy and `IDEMPOTENCY_REQUEST_IN_PROGRESS` are sent again, after `Retry-After`.
