@@ -59,7 +59,7 @@ func (e *Error) Reason() string {
 }
 
 type Client struct {
-	apiKey          string
+	apiKey          secretKey
 	baseURL         string
 	httpClient      *http.Client
 	displayCurrency string
@@ -86,18 +86,17 @@ func NewClient(opts Options) (*Client, error) {
 	if base == "" {
 		base = InferBaseURL(opts.APIKey)
 	}
+	if err := checkBaseURL("BaseURL", strings.TrimRight(base, "/")); err != nil {
+		return nil, err
+	}
 	timeout := opts.Timeout
 	if timeout == 0 {
 		timeout = 30 * time.Second
 	}
-	hc := opts.HTTPClient
-	if hc == nil {
-		hc = &http.Client{Timeout: timeout}
-	}
 	c := &Client{
-		apiKey:          opts.APIKey,
+		apiKey:          newSecretKey(opts.APIKey),
 		baseURL:         strings.TrimRight(base, "/"),
-		httpClient:      hc,
+		httpClient:      safeHTTPClient(opts.HTTPClient, timeout),
 		displayCurrency: opts.DisplayCurrency,
 		correlationID:   opts.CorrelationID,
 	}
@@ -234,7 +233,7 @@ func (c *Client) CreateDeliveryRequestWithOptions(body map[string]any, opts Crea
 }
 
 func (c *Client) CancelDeliveryRequest(deliveryID string) (CancelDeliveryResponse, error) {
-	raw, err := c.post("/api/request/"+deliveryID+"/cancel", map[string]any{}, "")
+	raw, err := c.post("/api/request/"+url.PathEscape(deliveryID)+"/cancel", map[string]any{}, "")
 	if err != nil {
 		return CancelDeliveryResponse{}, err
 	}
@@ -250,7 +249,7 @@ func (c *Client) CreateOrUpdatePackage(body map[string]any, currency string) (De
 }
 
 func (c *Client) DeletePackage(packageID string) error {
-	_, err := c.request("DELETE", "/api/package/"+packageID, nil, "", nil, nil)
+	_, err := c.request("DELETE", "/api/package/"+url.PathEscape(packageID), nil, "", nil, nil)
 	return err
 }
 
@@ -351,7 +350,13 @@ func (c *Client) post(path string, body map[string]any, currency string) (any, e
 // request sends one call. extraHeaders are set before api-key and Accept, so a
 // caller can never override auth.
 func (c *Client) request(method, path string, body any, currency string, query map[string]string, extraHeaders map[string]string) (any, error) {
-	u, _ := url.Parse(c.baseURL + path)
+	if err := checkPath(path); err != nil {
+		return nil, err
+	}
+	u, err := url.Parse(c.baseURL + path)
+	if err != nil {
+		return nil, errors.New("waysdrop: the call's address cannot be read. Check BaseURL")
+	}
 	if len(query) > 0 {
 		q := u.Query()
 		for k, v := range query {
@@ -378,7 +383,7 @@ func (c *Client) request(method, path string, body any, currency string, query m
 	for k, v := range extraHeaders {
 		req.Header.Set(k, v)
 	}
-	req.Header.Set("api-key", c.apiKey)
+	req.Header.Set("api-key", c.apiKey.reveal())
 	req.Header.Set("Accept", "application/json")
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -396,8 +401,14 @@ func (c *Client) request(method, path string, body any, currency string, query m
 	if resp.StatusCode == http.StatusNoContent {
 		return nil, nil
 	}
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		return nil, notOurs(resp)
+	}
 
-	raw, _ := io.ReadAll(resp.Body)
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil || (len(raw) > 0 && !json.Valid(raw)) {
+		return nil, notOurs(resp)
+	}
 	var parsed map[string]any
 	if len(raw) > 0 {
 		_ = json.Unmarshal(raw, &parsed)

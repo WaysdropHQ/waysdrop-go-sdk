@@ -2,7 +2,7 @@
 
 Official Waysdrop SDK for Go 1.22+.
 
-Partner API (`/api/*`), webhook helpers, and **OAuth** (Sign in with Waysdrop). OAuth is in subpackage `github.com/WaysdropHQ/waysdrop-go-sdk/v2/oauth`.
+Partner API (`/api/*`), webhook helpers, and **OAuth** (Sign in with Waysdrop). OAuth is in subpackage `github.com/WaysdropHQ/waysdrop-go-sdk/v2/oauth`. Courier companies: see the [Courier API](#courier-api-run-a-courier-company), in subpackage `.../v2/courier`.
 
 ```bash
 go get github.com/WaysdropHQ/waysdrop-go-sdk/v2
@@ -373,6 +373,258 @@ func handler(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 ```
+
+---
+
+## Courier API (run a courier company)
+
+For companies whose riders deliver on Waysdrop: get job requests, accept them, choose the rider, finish each stop. It has its own package, its own client and its own key. Nothing here uses the Partner API client.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	"github.com/WaysdropHQ/waysdrop-go-sdk/v2/courier"
+)
+
+func main() {
+	client, err := courier.NewCourierClient(courier.Options{APIKey: os.Getenv("WAYSDROP_COURIER_KEY")})
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	account, err := client.GetCourierAccount(context.Background())
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(account.Company.Name, account.Livemode)
+}
+```
+
+The company's owner makes the key on the courier website, under **API**. **The key decides everything:** `wsc_test_…` works with practice jobs, `wsc_live_…` with real ones. Going live means changing the key, nothing else. Keep it on your server. Printing the client or its options never shows the key.
+
+| Option       | Default                    | Meaning                                                                       |
+| ------------ | -------------------------- | ----------------------------------------------------------------------------- |
+| `APIKey`     | required                   | Your courier key                                                              |
+| `Timeout`    | 30 seconds                 | How long one try may take                                                     |
+| `MaxRetries` | 2                          | How often a call is sent again, when that is safe. `courier.Ptr(0)` turns it off |
+| `BaseURL`    | `https://api.waysdrop.com` | Another address, for example your own test server                             |
+| `HTTPClient` | Go's                       | Your own, for example for a proxy. A copy is used, and it follows no redirects |
+
+### One rule for every method
+
+A method has the name of the API's operation, and takes: **the context, the ids in the path, the body or the filters, then options.** So when a guide or an error says "use `getPickupCode`", the method is `GetPickupCode`. It returns the answer's `data`. Your editor shows what each method and field means.
+
+| Work     | Methods                                                                                                          |
+| -------- | ---------------------------------------------------------------------------------------------------------------- |
+| Your key | `GetCourierAccount`                                                                                              |
+| Jobs     | `ListJobRequests`, `AcceptJob`, `DeclineJob`, `AssignJob`, `ListJobs`, `GetJob`                                  |
+| Stops    | `StartStop`, `ArriveAtStop`, `GetPickupCode`, `UploadProof`, `CompleteStop`, `FailStop`                          |
+| Riders   | `ListRiders`, `InviteRider`, `GetRider`, `UpdateRider`, `RemoveRider`, `SendRiderLocations`                      |
+| Vehicles | `ListVehicleTypes`, `UploadVehiclePhoto`, `AddVehicle`, `ListVehicles`, `GetVehicle`, `UpdateVehicle`, `RemoveVehicle` |
+| Practice | `CreatePracticeJob`, `PlayPracticeEvent`, `ListPracticeEvents`                                                   |
+
+Options, on every call: `courier.WithTimeout` and `courier.WithCorrelationID` (your own id for the call). Calls that change something also take `courier.WithIdempotencyKey`. To stop a call, or to limit all its tries together, cancel its context: you get the context's error.
+
+Money is text in the smallest unit (`"150000"` NGN is 1,500.00 naira), with its currency. Times are text, UTC, ISO 8601; send one with `time.Now().UTC().Format(time.RFC3339)`.
+
+### Run a practice job
+
+With a test key you can do the whole flow alone. Nobody is rung and no money moves.
+
+```go
+created, err := client.CreatePracticeJob(ctx, courier.CreatePracticeJobRequest{Scenario: courier.PracticeScenarioSimple})
+if err != nil {
+	return err
+}
+
+// The request, with the riders who can take it.
+answer, err := client.GetJob(ctx, created.JobID)
+if err != nil || answer.Request == nil || len(answer.Request.Offers) == 0 {
+	return err
+}
+rider := answer.Request.Offers[0].RiderID
+
+if _, err := client.AcceptJob(ctx, created.JobID, courier.AcceptJobRequest{RiderID: rider}); err != nil {
+	return err
+}
+
+// Now it is a job, with addresses, and NextStopID to work on.
+answer, err = client.GetJob(ctx, created.JobID)
+if err != nil {
+	return err
+}
+if job := answer.Job; job != nil && job.NextStopID != nil && job.Practice != nil {
+	here := courier.RiderLocation{Lat: job.Practice.StandHere.Lat, Lon: job.Practice.StandHere.Lon}
+	_, err = client.ArriveAtStop(ctx, *job.NextStopID, courier.ArriveAtStopRequest{RiderID: rider, Location: here})
+}
+```
+
+[`examples/courier/practice-job`](examples/courier/practice-job/main.go) goes on to the end: the pickup code, every drop-off, and the events your system would get. Run it with `go run ./examples/courier/practice-job`.
+
+### Lists
+
+A list can be read in two ways:
+
+```go
+// Every item. The next page is fetched when you get there.
+jobs := client.ListJobs(ctx, &courier.ListJobsQuery{State: courier.ListJobsQueryStatePast})
+for jobs.Next() {
+	fmt.Println(jobs.Item().ID, jobs.Item().Status)
+}
+if err := jobs.Err(); err != nil {
+	return err
+}
+
+// One page.
+page, err := client.ListJobs(ctx, &courier.ListJobsQuery{Limit: 50}).Page()
+if err != nil {
+	return err
+}
+fmt.Println(len(page.Items), page.Page.NextCursor) // nil on the last page
+```
+
+### Photos
+
+A file is `courier.FileBytes(data)`, `courier.FileReader(r)` or `courier.FilePath("handover.jpg")`. JPG, PNG, WebP or AVIF, up to 9 MB.
+
+```go
+proof, err := client.UploadProof(ctx, courier.UploadProofRequest{
+	RiderID: riderID,
+	StopID:  stopID,
+	Kind:    courier.ProofKindPhoto,
+	File:    courier.FilePath("handover.jpg"),
+})
+if err != nil {
+	return err
+}
+_, err = client.CompleteStop(ctx, stopID, courier.CompleteStopRequest{
+	RiderID:  riderID,
+	Location: location,
+	Code:     code,
+	ProofIDs: []string{proof.ID},
+})
+```
+
+A plain string is never a path: a path that comes from someone else could read any file on your server.
+
+### Retries and idempotency
+
+Every write is sent with an `Idempotency-Key`, so Waysdrop never does it twice. The client makes one for each call and uses the same one when it tries again.
+
+| What happened                                                                  | Sent again?                                                                          |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| No connection, cut off, or no answer in time                                   | Yes                                                                                  |
+| `429`, or `503` `SERVICE_BUSY`                                                 | Yes, after `Retry-After`. If that is over a minute, you get the error at once         |
+| `500` `INTERNAL_ERROR`, or a proxy's `500`, `502`, `503` or `504`              | Yes                                                                                  |
+| `409` `IDEMPOTENCY_REQUEST_IN_PROGRESS` (our first try is still being handled) | Yes                                                                                  |
+| Anything else                                                                  | No. That includes `CODE_UNAVAILABLE`: the receiver has a new code, so ask for it     |
+
+The wait is `Retry-After` (or half a second), doubled each time, plus a random part of a second.
+
+To be able to repeat an action after your program restarts, make the key yourself and save it first:
+
+```go
+key := "accept-" + jobID // save it with the action, then:
+_, err := client.AcceptJob(ctx, jobID, courier.AcceptJobRequest{RiderID: riderID}, courier.WithIdempotencyKey(key))
+if err != nil {
+	return err
+}
+```
+
+A failed write has the key it used in `IdempotencyKey`. After `REQUEST_TIMED_OUT`, `CONNECTION_FAILED`, `INTERNAL_ERROR` or `IDEMPOTENCY_REQUEST_IN_PROGRESS`, send the same call with that key.
+
+`SendRiderLocations` has no key: sending a position twice does no harm. Send `CapturedAt`, so a late one is not taken for a new one.
+
+### When a call fails
+
+A call that did not work gives a `*courier.CourierError`. Switch on `Code`, never on `Message`:
+
+```go
+_, err := client.CompleteStop(ctx, stopID, courier.CompleteStopRequest{RiderID: riderID, Location: location, Code: code})
+
+var failed *courier.CourierError
+switch {
+case errors.As(err, &failed) && failed.Code == courier.CodeCodeInvalid:
+	fmt.Println("Ask the receiver again. Tries left:", failed.Details.AttemptsLeft)
+case errors.As(err, &failed):
+	log.Println(failed.Code, failed.NextStep, failed.CorrelationID)
+case err != nil:
+	return err // a wrong argument, or your context ended
+}
+```
+
+| Field               | Meaning                                                                              |
+| ------------------- | ------------------------------------------------------------------------------------ |
+| `Code`              | The stable name. `courier.CourierErrorCodes` lists them all, with what each means    |
+| `Message`           | What went wrong, for people                                                          |
+| `NextStep`          | What to do now                                                                       |
+| `StatusCode`        | The HTTP status. 0 when there was no answer                                          |
+| `Details`           | More for your code, such as `Errors` (each wrong field), `AttemptsLeft` or `Reason`  |
+| `CorrelationID`     | The id of this call. Log it, and send it to support                                  |
+| `RetryAfterSeconds` | How long to wait, when Waysdrop said so                                              |
+| `IdempotencyKey`    | The key of this write, to send the same action again                                 |
+| `Operation`         | The operation you called, such as `acceptJob`                                        |
+
+Three codes come from the SDK itself: `CONNECTION_FAILED`, `REQUEST_TIMED_OUT` and `UNEXPECTED_RESPONSE` (something else answered, such as a proxy). A mistake in the call, such as an empty id, is a plain error, and nothing is sent. An error never contains your key.
+
+**New values can appear.** A newer API can send a state, code or event this version does not know. You get it as it is, so always have a `default`.
+
+### Webhooks
+
+```go
+package main
+
+import (
+	"io"
+	"log"
+	"net/http"
+	"os"
+
+	"github.com/WaysdropHQ/waysdrop-go-sdk/v2/courier"
+)
+
+func webhook(w http.ResponseWriter, r *http.Request) {
+	rawBody, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	event, err := courier.ConstructCourierEvent(rawBody, r.Header.Get(courier.WebhookV2SignatureHeader), []string{
+		os.Getenv("WAYSDROP_WEBHOOK_SECRET"),
+		os.Getenv("WAYSDROP_WEBHOOK_SECRET_PREVIOUS"), // only while you replace the secret
+	}, nil)
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	switch e := event.(type) {
+	case *courier.JobRequestedEvent:
+		saveOnce(e.ID, e.Data.Object.ID) // your own queue or database; the same event can come twice
+	case *courier.JobCancelledEvent:
+		saveOnce(e.ID, e.Data.Object.ID)
+	default:
+		// A type you don't handle, or a new one.
+	}
+	w.WriteHeader(http.StatusOK) // within 10 seconds, then do the work
+}
+
+func saveOnce(eventID, jobID string) {}
+
+func main() {
+	http.HandleFunc("/webhooks/waysdrop", webhook)
+	log.Fatal(http.ListenAndServe(":8080", nil))
+}
+```
+
+`event` is one of ten typed events (`courier.CourierEventTypes`), `ping` included, and `event.Data.Object` has that event's fields. Events carry ids and states, never customer details: read the job with `GetJob` and work with that. Always pass the raw bytes of the body; a body you decoded and wrote again does not match. A message more than 5 minutes old is refused.
+
+The website's test button sends `ping`, a `*courier.PingEvent`. It is not about a job: **answer it with a 2xx** and do nothing else. Its `livemode` follows the address, so a test sent to a live address has `livemode: true`. A type this version does not know still comes through, as a `*courier.UnknownEvent`.
 
 ---
 
