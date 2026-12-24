@@ -251,6 +251,22 @@ func (c *Client) CancelDeliveryRequest(deliveryID string) (CancelDeliveryRespons
 	return decodeValue[CancelDeliveryResponse](raw)
 }
 
+// ResendCollectionLink sends the pickup contact a new link to confirm the
+// courier's code (POST /api/deliveries/{deliveryId}/collection-link); the old
+// link stops working. For your own deliveries, with a secret key. Each
+// successful call is billed.
+//
+// At most 1 a minute and 5 a day per pickup: past that it is 429
+// COLLECTION_LINK_LIMIT, and Details["retryAfterSec"] is the wait in seconds.
+// CollectionLinkErrorStatus lists the other codes.
+func (c *Client) ResendCollectionLink(deliveryID string) (ResendCollectionLinkResponse, error) {
+	raw, err := c.request("POST", "/api/deliveries/"+url.PathEscape(deliveryID)+"/collection-link", nil, "", nil, nil)
+	if err != nil {
+		return ResendCollectionLinkResponse{}, err
+	}
+	return decodeValue[ResendCollectionLinkResponse](raw)
+}
+
 func (c *Client) CreateOrUpdatePackage(body map[string]any, currency string) (DeliveryPackage, error) {
 	raw, err := c.post("/api/package", withCurrency(body, currency, c.displayCurrency), currency)
 	if err != nil {

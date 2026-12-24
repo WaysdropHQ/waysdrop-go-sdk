@@ -80,6 +80,20 @@ var DeliveryRequestErrorStatus = map[string]int{
 	"DELIVERY_TYPE_NOT_SUPPORTED":  422,
 }
 
+// CollectionLinkErrorStatus lists the codes of ResendCollectionLink.
+var CollectionLinkErrorStatus = map[string]int{
+	// Not one of your deliveries.
+	"DELIVERY_NOT_FOUND": 404,
+	// No courier has taken it yet: the link is sent by itself once one does.
+	"COLLECTION_NOT_READY": 409,
+	// Nothing to send. (*Error).Reason is FINISHED (the pickup is done or
+	// closed), NO_LINK_USED (no code, or confirmed in the app) or NO_CONTACT (no
+	// phone number or email at the pickup).
+	"COLLECTION_LINK_NOT_NEEDED": 409,
+	// 1 a minute and 5 a day per pickup. Details["retryAfterSec"] is the wait.
+	"COLLECTION_LINK_LIMIT": 429,
+}
+
 // MultiStopErrorStatus lists the details.code values the multi-stop routes
 // return (API 3.0.0) with their HTTP status. The API adds codes over time:
 // match on these, and fall back on StatusCode for any other.

@@ -211,6 +211,22 @@ type CancelDeliveryResponse struct {
 	Delivery map[string]string `json:"delivery"`
 }
 
+// CollectionLinkChannel is where a collection link went (open enum: ignore one you don't know).
+type CollectionLinkChannel string
+
+const (
+	CollectionLinkSMS      CollectionLinkChannel = "SMS"
+	CollectionLinkWhatsApp CollectionLinkChannel = "WHATSAPP"
+	CollectionLinkEmail    CollectionLinkChannel = "EMAIL"
+)
+
+// ResendCollectionLinkResponse is the answer of ResendCollectionLink.
+// ExpiresAt is when the new link stops working.
+type ResendCollectionLinkResponse struct {
+	SentTo    []CollectionLinkChannel `json:"sentTo"`
+	ExpiresAt string                  `json:"expiresAt"`
+}
+
 type MerchantWallet struct {
 	ID             string        `json:"id"`
 	CurrencyCode   string        `json:"currencyCode"`

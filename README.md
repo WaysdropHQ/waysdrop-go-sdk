@@ -144,6 +144,7 @@ pricing, err := client.GetPricing(map[string]any{
 | `CancelDeliveryRequest(deliveryID)`        | `POST /api/request/:id/cancel` | `CancelDeliveryResponse, error` |
 | `ListDeliveries(params map[string]string)` | `GET /api/deliveries`          | `ListDeliveriesResponse, error` |
 | `GetDelivery(deliveryID, currency)`        | `GET /api/deliveries/:id`      | `DeliveryDetail, error`         |
+| `ResendCollectionLink(deliveryID)`         | `POST /api/deliveries/:id/collection-link` | `ResendCollectionLinkResponse, error` |
 
 To make a retry of a create safe, use `CreateDeliveryRequestWithOptions` with one `IdempotencyKey` per delivery and send the same key on every retry: a repeat returns the first delivery and charges nothing again.
 
@@ -409,7 +410,7 @@ Use `webhooks_middleware.go` for HTTP middleware integration.
 
 ### Webhooks v2
 
-On `order.*` and `payment.*`, `total` and the other amounts are in US dollars. What the shopper pays is in `charge`, in their currency. An `order.*` object also has `checkoutId` and `paymentReference`; `Storefront.Orders.Get` gives you the whole order, typed.
+`total` on `order.*` and `amount` on `payment.*` are in US dollars. `charge` is what the shopper paid, or got back on a refund, in their currency; it can be null on an old order. An `order.*` object also has `checkoutId` and `paymentReference`; `Storefront.Orders.Get` gives you the whole order, typed.
 
 An endpoint sends one of two formats. **v2** endpoints (managed under `/v2/webhooks/*`) carry a `Waysdrop-Signature` header and are verified with `VerifyWebhookV2` / `ConstructWebhookEventV2`. **Legacy** endpoints carry `x-waysdrop-signature` and use `VerifySignature` (above, unchanged). **Always verify the raw request body**: re-serializing JSON breaks the signature.
 

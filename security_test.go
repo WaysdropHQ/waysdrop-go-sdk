@@ -161,6 +161,7 @@ func callsWithIDs(c *waysdrop.Client) map[string]func(id string) error {
 		"CancelDeliveryRequest":         func(id string) error { _, err := c.CancelDeliveryRequest(id); return err },
 		"DeletePackage":                 c.DeletePackage,
 		"GetDelivery":                   func(id string) error { _, err := c.GetDelivery(id, ""); return err },
+		"ResendCollectionLink":          func(id string) error { _, err := c.ResendCollectionLink(id); return err },
 		"GetPaymentByExternalReference": func(id string) error { _, err := c.GetPaymentByExternalReference(id); return err },
 		"GetProduct product":            func(id string) error { _, err := sf.Catalogue.GetProduct("s", id, ""); return err },
 		"Stock.List branch":             func(id string) error { _, err := sf.Stock.List("s", id, nil); return err },
