@@ -24,6 +24,8 @@ const (
 	EventRiderUpdated CourierEventType = "rider.updated"
 	// EventVehicleUpdated: A vehicle changed.
 	EventVehicleUpdated CourierEventType = "vehicle.updated"
+	// EventPing: A test event.
+	EventPing CourierEventType = "ping"
 )
 
 // CourierEventTypes are the types this version of the SDK knows.
@@ -37,6 +39,7 @@ var CourierEventTypes = []CourierEventType{
 	EventJobCompleted,
 	EventRiderUpdated,
 	EventVehicleUpdated,
+	EventPing,
 }
 
 // JobEventOffer: see the fields.
@@ -163,7 +166,7 @@ type JobChangedObject struct {
 	Status JobStatus `json:"status"`
 	// The rider who has the job. Null for a request, or while the job rests at a sorting centre, between two riders.
 	RiderID *string `json:"riderId"`
-	// What changed. For PAY, read the job. PAYMENT_MISSED: you accepted, the customer did not pay in time, and the request is open again. The rider who accepted can't accept it again; another rider of yours can, while the job lists them in offers. STATUS and STOPS of one collection can come as two events. TRIP_PAY_REVIEW: staff decided about the pay of a failed pickup; read the job. This one can come after the job is over.
+	// What changed. For PAY, read the job. PAYMENT_MISSED: you accepted, the customer did not pay in time, and the request is open again. The rider who accepted can't accept it again; another rider of yours can, while the job lists them in offers. A collection sends separate STOPS and STATUS events. TRIP_PAY_REVIEW: staff decided about the pay of a failed pickup; read the job. This one can come after the job is over.
 	Changes []JobChange `json:"changes"`
 	// Answer the request before this. Null for a job.
 	ExpiresAt *string `json:"expiresAt"`
@@ -241,6 +244,16 @@ type VehicleUpdatedObject struct {
 	UpdatedAt string `json:"updatedAt"`
 }
 
+// PingObject is data.object of that event.
+type PingObject struct {
+	// Object is `object` in the API.
+	Object string `json:"object"`
+	// ID is `id` in the API.
+	ID string `json:"id"`
+	// Message is `message` in the API.
+	Message string `json:"message"`
+}
+
 // JobRequestedEvent: `job.requested`. Your riders can take a job.
 // Sent when: an offer reaches a rider of the company. One event per company and job, not per rider. It is sent again when a new round of offers starts after the request closed: treat the newest one as current.
 type JobRequestedEvent struct {
@@ -306,7 +319,7 @@ type JobUnassignedData struct {
 }
 
 // JobChangedEvent: `job.changed`. The state, stops or pay of your job changed, or a request got more time or opened again.
-// Sent when: the job or one of its stops moves to another state, stops are added or removed, the pay changes, the deadline of a request moves, or an accepted request is not paid in time and opens again, or staff decide about the pay of a failed pickup. Not for a change that has its own event (assigned, cancelled, completed). One collection sends several events, with STATUS and with STOPS, in no promised order: read the job after each. With PAYMENT_MISSED and expiresAt null, none of your riders can take the job now.
+// Sent when: the job or one of its stops moves to another state, stops are added or removed, the pay changes, the deadline of a request moves, or an accepted request is not paid in time and opens again, or staff decide about the pay of a failed pickup. Not for a change that has its own event (assigned, cancelled, completed). A collection sends several events, first with STOPS and then with STATUS: read the job after each. With PAYMENT_MISSED and expiresAt null, none of your riders can take the job now; job.request_closed follows when the request ends.
 type JobChangedEvent struct {
 	EventEnvelope
 	// Data is what the event says.
@@ -385,6 +398,22 @@ type VehicleUpdatedData struct {
 	Previous map[string]any `json:"previous,omitempty"`
 }
 
+// PingEvent: `ping`. A test event.
+// Sent when: the owner sends a test event to an address on the courier website. `livemode` follows the address: true for a live one, false for a test one. No job changed. Answer with any 2xx.
+type PingEvent struct {
+	EventEnvelope
+	// Data is what the event says.
+	Data PingData `json:"data"`
+}
+
+// PingData is the data of PingEvent.
+type PingData struct {
+	// Object is the ping after the change.
+	Object PingObject `json:"object"`
+	// Previous has only the changed fields, when known.
+	Previous map[string]any `json:"previous,omitempty"`
+}
+
 // decodeEvent gives the typed event of a known type, else nil.
 func decodeEvent(envelope EventEnvelope, data json.RawMessage) (CourierEvent, error) {
 	switch envelope.Type {
@@ -414,6 +443,9 @@ func decodeEvent(envelope EventEnvelope, data json.RawMessage) (CourierEvent, er
 		return event, json.Unmarshal(data, &event.Data)
 	case EventVehicleUpdated:
 		event := &VehicleUpdatedEvent{EventEnvelope: envelope}
+		return event, json.Unmarshal(data, &event.Data)
+	case EventPing:
+		event := &PingEvent{EventEnvelope: envelope}
 		return event, json.Unmarshal(data, &event.Data)
 	}
 	return nil, nil

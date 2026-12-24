@@ -46,8 +46,8 @@ const (
 	// CodeCodeLocked (status 423): Too many wrong codes for this stop.
 	// What to do: Wait `details.retryAfterSeconds` seconds, then ask the receiver for their newest code.
 	CodeCodeLocked CourierErrorCode = "CODE_LOCKED"
-	// CodeCodeUnavailable (status 503): The receiver had no working code, so a new one was just sent.
-	// What to do: Ask the receiver for the new code and send it.
+	// CodeCodeUnavailable (status 409): The receiver had no working code, so a new one was just sent.
+	// What to do: Ask the receiver for the new code and send it. Don't send the same code again.
 	CodeCodeUnavailable CourierErrorCode = "CODE_UNAVAILABLE"
 	// CodeCollectionConfirmRequired (status 409): This pickup is finished by the sender confirming the rider's code, not by this call.
 	// What to do: Show the code from `GetPickupCode`, or send `photoFallback` if nobody can confirm.
@@ -133,8 +133,8 @@ const (
 	// CodeSecretKeyInBrowser (status 403): The call came from a web page, where anyone can copy the key.
 	// What to do: Call from your server, and replace this key.
 	CodeSecretKeyInBrowser CourierErrorCode = "SECRET_KEY_IN_BROWSER"
-	// CodeServiceBusy (status 503): We cannot check limits right now, so we do not take changes. Reads still work.
-	// What to do: Wait `Retry-After` seconds, then send the same request with the same `Idempotency-Key`. Nothing was done.
+	// CodeServiceBusy (status 503): We cannot take this change right now. Reads still work.
+	// What to do: Wait `Retry-After` seconds, then send the same request again (with the same `Idempotency-Key`, on the calls that take one). Nothing was done.
 	CodeServiceBusy CourierErrorCode = "SERVICE_BUSY"
 	// CodeStopsInvalidInput (status 400): A value cannot be used here, for example an old `location.capturedAt`, or a `code` at a pickup.
 	// What to do: Fix the field in `details.field`.
@@ -203,7 +203,7 @@ var CourierErrorCodes = map[CourierErrorCode]CourierErrorCodeInfo{
 	CodeAPIKeyWrongType:                {Status: 401, Meaning: "This is a merchant key (`wsp_`).", NextStep: "Make a courier key on the courier website."},
 	CodeCodeInvalid:                    {Status: 422, Meaning: "The code is missing or wrong.", NextStep: "Ask the receiver again. `details.attemptsLeft` tries are left (null when no code was sent)."},
 	CodeCodeLocked:                     {Status: 423, Meaning: "Too many wrong codes for this stop.", NextStep: "Wait `details.retryAfterSeconds` seconds, then ask the receiver for their newest code."},
-	CodeCodeUnavailable:                {Status: 503, Meaning: "The receiver had no working code, so a new one was just sent.", NextStep: "Ask the receiver for the new code and send it."},
+	CodeCodeUnavailable:                {Status: 409, Meaning: "The receiver had no working code, so a new one was just sent.", NextStep: "Ask the receiver for the new code and send it. Don't send the same code again."},
 	CodeCollectionConfirmRequired:      {Status: 409, Meaning: "This pickup is finished by the sender confirming the rider's code, not by this call.", NextStep: "Show the code from `getPickupCode`, or send `photoFallback` if nobody can confirm."},
 	CodeCompanyNotActive:               {Status: 403, Meaning: "The company is paused, suspended, closed or, for a live key, no longer verified.", NextStep: "The owner must contact Waysdrop support."},
 	CodeIdempotencyKeyInvalid:          {Status: 400, Meaning: "The `Idempotency-Key` has a wrong format.", NextStep: "Use 1 to 255 letters, digits, `_`, `.`, `:` or `-`. A UUID is best."},
@@ -232,7 +232,7 @@ var CourierErrorCodes = map[CourierErrorCode]CourierErrorCodeInfo{
 	CodeRiderNotEligible:               {Status: 422, Meaning: "This rider cannot take the job or vehicle.", NextStep: "See `details.reason` (`RiderIneligibleReason`) and fix it, or choose another rider."},
 	CodeRiderNotFound:                  {Status: 404, Meaning: "No rider of yours has this id.", NextStep: "Use an `id` from `listRiders`. An invited rider has none until they accept."},
 	CodeSecretKeyInBrowser:             {Status: 403, Meaning: "The call came from a web page, where anyone can copy the key.", NextStep: "Call from your server, and replace this key."},
-	CodeServiceBusy:                    {Status: 503, Meaning: "We cannot check limits right now, so we do not take changes. Reads still work.", NextStep: "Wait `Retry-After` seconds, then send the same request with the same `Idempotency-Key`. Nothing was done."},
+	CodeServiceBusy:                    {Status: 503, Meaning: "We cannot take this change right now. Reads still work.", NextStep: "Wait `Retry-After` seconds, then send the same request again (with the same `Idempotency-Key`, on the calls that take one). Nothing was done."},
 	CodeStopsInvalidInput:              {Status: 400, Meaning: "A value cannot be used here, for example an old `location.capturedAt`, or a `code` at a pickup.", NextStep: "Fix the field in `details.field`."},
 	CodeStopNotFound:                   {Status: 404, Meaning: "No such stop, or this rider does not have its job.", NextStep: "Read the job: check `riderId` and the stop ids."},
 	CodeStopOutOfOrder:                 {Status: 409, Meaning: "Another stop comes first.", NextStep: "Work on the job's `nextStopId`."},

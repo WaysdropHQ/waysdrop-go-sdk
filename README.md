@@ -622,9 +622,9 @@ func main() {
 }
 ```
 
-`event` is one of nine types (`courier.CourierEventTypes`), and `event.Data.Object` has that event's fields. Events carry ids and states, never customer details: read the job with `GetJob` and work with that. Always pass the raw bytes of the body; a body you decoded and wrote again does not match. A message more than 5 minutes old is refused.
+`event` is one of ten typed events (`courier.CourierEventTypes`), `ping` included, and `event.Data.Object` has that event's fields. Events carry ids and states, never customer details: read the job with `GetJob` and work with that. Always pass the raw bytes of the body; a body you decoded and wrote again does not match. A message more than 5 minutes old is refused.
 
-The website's test button sends an event with `type` `ping`. It arrives as a `*courier.UnknownEvent`: **answer it with a 2xx**, like any type you don't handle. Its `livemode` follows the address, so a test sent to a live address has `livemode: true`.
+The website's test button sends `ping`, a `*courier.PingEvent`. It is not about a job: **answer it with a 2xx** and do nothing else. Its `livemode` follows the address, so a test sent to a live address has `livemode: true`. A type this version does not know still comes through, as a `*courier.UnknownEvent`.
 
 ---
 

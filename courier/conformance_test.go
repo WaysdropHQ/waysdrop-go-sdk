@@ -92,7 +92,7 @@ func TestErrorCodesAndEventTypesAreThoseOfTheContract(t *testing.T) {
 	for _, event := range spec.Events() {
 		types = append(types, courier.CourierEventType(event.Type))
 	}
-	if len(types) != 9 || !slices.Equal(types, courier.CourierEventTypes) {
+	if len(types) != 10 || !slices.Equal(types, courier.CourierEventTypes) {
 		t.Fatalf("%v", courier.CourierEventTypes)
 	}
 }

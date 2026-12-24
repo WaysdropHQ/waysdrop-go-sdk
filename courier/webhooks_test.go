@@ -78,8 +78,10 @@ func TestEverySignatureCaseOfTheContract(t *testing.T) {
 		options := at(c.Now)
 		options.ToleranceSeconds = &c.ToleranceSec
 		_, err := courier.ConstructCourierEvent([]byte(c.RawBody), c.Header, c.Secrets, options)
+		// The signed bodies are a bare `ping`, not a whole event: after the
+		// signature passes, reading it as a PingEvent may still fail.
 		got := reason(err)
-		if err == nil {
+		if got == "" {
 			got = "OK"
 		}
 		if got != c.Expected {
@@ -123,17 +125,25 @@ func TestEveryExampleEventIsTypedAndWhole(t *testing.T) {
 	}
 }
 
-func TestThePingEventAndATypeOfANewerAPIPass(t *testing.T) {
-	ping := readFile(t, fixtures+"ping.json")
+func TestTheContractsPingIsAPingEvent(t *testing.T) {
+	body := readFile(t, fixtures+"ping.json")
 	now := time.Now().Unix()
-	for _, body := range [][]byte{ping, []byte(`{"id":"evt_1","type":"job.teleported","livemode":false,"data":{"object":{"x":1}}}`)} {
-		event, err := courier.ConstructCourierEvent(body, signed(body, "whsec_a", now), []string{"whsec_a"}, nil)
-		unknown, is := event.(*courier.UnknownEvent)
-		if err != nil || !is || len(unknown.Data) == 0 {
-			t.Fatal(err, event)
-		}
-		if unknown.Type == "ping" && !unknown.Livemode {
-			t.Error("livemode of the ping is lost")
-		}
+	event, err := courier.ConstructCourierEvent(body, signed(body, "whsec_a", now), []string{"whsec_a"}, nil)
+	ping, is := event.(*courier.PingEvent)
+	if err != nil || !is {
+		t.Fatal(err, event)
+	}
+	if ping.Type != courier.EventPing || !ping.Livemode || ping.Data.Object.Object != "ping" || ping.Data.Object.Message == "" {
+		t.Errorf("%+v", ping)
+	}
+}
+
+func TestATypeOfANewerAPIStillComesThrough(t *testing.T) {
+	body := []byte(`{"id":"evt_1","type":"job.something_new","livemode":false,"data":{"object":{"x":1}}}`)
+	now := time.Now().Unix()
+	event, err := courier.ConstructCourierEvent(body, signed(body, "whsec_a", now), []string{"whsec_a"}, nil)
+	unknown, is := event.(*courier.UnknownEvent)
+	if err != nil || !is || unknown.Type != "job.something_new" || len(unknown.Data) == 0 {
+		t.Fatal(err, event)
 	}
 }

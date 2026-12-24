@@ -80,8 +80,8 @@ type CourierEvent interface {
 	courierEvent()
 }
 
-// UnknownEvent is an event this version of the SDK does not know, such as the
-// "ping" of the website's test button. Answer it with a 2xx too.
+// UnknownEvent is an event this version of the SDK does not know, such as one of
+// a newer API. Answer it with a 2xx too.
 type UnknownEvent struct {
 	EventEnvelope
 	// Data is the event's data, as it came.

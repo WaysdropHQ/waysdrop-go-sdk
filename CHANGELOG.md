@@ -7,7 +7,7 @@
     - `*courier.CourierError` with `Code`, `NextStep`, `StatusCode`, `Details`, `CorrelationID`, `RetryAfterSeconds` and `IdempotencyKey`, and `courier.IsCode`.
     - Lists give one page with `Page()`, or every item with `Next()`, `Item()` and `Err()`.
     - `UploadProof` and `UploadVehiclePhoto` take `courier.FileBytes`, `FileReader` or `FilePath`.
-    - `courier.ConstructCourierEvent` checks a webhook and gives one of nine typed events.
+    - `courier.ConstructCourierEvent` checks a webhook and gives one of ten typed events, `ping` included.
     - The types are made from the API contract (`go run ./contract/generate`), with its words as comments.
 - **Safer Partner, Storefront and OAuth clients.** Nothing changes in names or in calls that worked before.
     - A redirect is no longer followed, so the key, token or client secret can't go to another address. A `3xx` answer is an error with its status.

@@ -63,7 +63,7 @@ func (c *CourierClient) GetJob(ctx context.Context, jobID string, opts ...Reques
 
 // AcceptJob: Accept a request.
 //
-// Takes the job for one rider from the request's `offers`. The first stop is then on the way; you don't need to call anything for that.
+// Takes the job for one rider from the request's `offers`. The first stop is then on the way; you don't need to call anything for that. It also ends that rider's other requests: when none of your other riders can take one, you get `job.request_closed` for it.
 //
 // Next: call `GetJob` for the address and contacts, and tell the rider. If `status` is `PENDING_PAYMENT`, the customer still has to pay (usually within 20 minutes): don't send the rider yet, and wait for `job.assigned`. If nobody pays in time, the request opens again; the second time, the job is cancelled. The rider who accepted can't accept this job again, not even at a higher price. Another rider of yours can, while `GetJob` lists them in `offers`. If it answers `JOB_NOT_FOUND`, none of your riders can.
 //
@@ -91,7 +91,7 @@ func (c *CourierClient) DeclineJob(ctx context.Context, jobID string, body Decli
 //
 // Only when you change your mind: `AcceptJob` already chose the first rider. It works while the job is `PACKAGE_ASSIGNED`. After collection the riders hand it over in the app.
 //
-// The new rider must be free and able to take the job. The old rider's pickup code stops working at once, so ask for a new one with `GetPickupCode`. The customer is told who comes. Your pay stays the same.
+// The new rider must be free and able to take the job, with a position from the last 24 hours (`SendRiderLocations`), else `RIDER_NOT_ELIGIBLE` with `NO_LOCATION` or `LOCATION_STALE`. The old rider's pickup code stops working at once, so ask for a new one with `GetPickupCode`. The customer is told who comes. Your pay stays the same.
 //
 // `JOB_RIDER_CHANGED` names the rider who has the job now in `details.riderId`. When the job changed during your call, `riderId` can be missing: read the job again.
 //
