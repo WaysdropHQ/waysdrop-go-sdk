@@ -257,7 +257,7 @@ func (c *Client) CancelDeliveryRequest(deliveryID string) (CancelDeliveryRespons
 // successful call is billed.
 //
 // At most 1 a minute and 5 a day per pickup: past that it is 429
-// COLLECTION_LINK_LIMIT, and Details["retryAfterSec"] is the wait in seconds.
+// COLLECTION_LINK_LIMIT, and (*Error).RetryAfter is the wait.
 // CollectionLinkErrorStatus lists the other codes.
 func (c *Client) ResendCollectionLink(deliveryID string) (ResendCollectionLinkResponse, error) {
 	raw, err := c.request("POST", "/api/deliveries/"+url.PathEscape(deliveryID)+"/collection-link", nil, "", nil, nil)

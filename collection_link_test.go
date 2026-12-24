@@ -3,6 +3,7 @@ package waysdrop_test
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/WaysdropHQ/waysdrop-go-sdk/v2"
 )
@@ -27,10 +28,10 @@ func TestResendCollectionLinkPostsNoBodyAndReadsWhereItWent(t *testing.T) {
 }
 
 func TestResendCollectionLinkLimitCarriesItsWait(t *testing.T) {
-	s := newStub(t, 429, apiError(429, "A link was just sent. Try again later.", obj{"code": "COLLECTION_LINK_LIMIT", "retryAfterSec": 42}), nil)
+	s := newStub(t, 429, apiError(429, "A link was just sent. Try again later.", obj{"code": "COLLECTION_LINK_LIMIT"}), map[string]string{"Retry-After": "42"})
 	_, err := s.client(t, "").ResendCollectionLink(deliveryID)
 	e := apiErrorOf(t, err)
-	if e.Code() != "COLLECTION_LINK_LIMIT" || e.StatusCode != waysdrop.CollectionLinkErrorStatus[e.Code()] || e.Details["retryAfterSec"] != float64(42) || len(s.calls) != 1 {
+	if e.Code() != "COLLECTION_LINK_LIMIT" || e.StatusCode != waysdrop.CollectionLinkErrorStatus[e.Code()] || e.RetryAfter != 42*time.Second || len(s.calls) != 1 {
 		t.Fatalf("%+v, %d calls", e, len(s.calls))
 	}
 }

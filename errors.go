@@ -90,7 +90,7 @@ var CollectionLinkErrorStatus = map[string]int{
 	// closed), NO_LINK_USED (no code, or confirmed in the app) or NO_CONTACT (no
 	// phone number or email at the pickup).
 	"COLLECTION_LINK_NOT_NEEDED": 409,
-	// 1 a minute and 5 a day per pickup. Details["retryAfterSec"] is the wait.
+	// 1 a minute and 5 a day per pickup. (*Error).RetryAfter is the wait.
 	"COLLECTION_LINK_LIMIT": 429,
 }
 
