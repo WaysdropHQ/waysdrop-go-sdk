@@ -745,7 +745,7 @@ user, err := client.GetUserInfo(tokens.AccessToken)
 
 OAuth responses are raw JSON. Errors are `*oauth.Error`.
 
-See [OAuth docs](https://docs.waysdrop.com/get-started/oauth).
+See [OAuth docs](https://www.waysdrop.com/doc/get-started/oauth) (for partners: sign in with your Waysdrop account and ask for access).
 
 ---
 
