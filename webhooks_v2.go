@@ -261,6 +261,20 @@ type WebhookAccount struct {
 	ID string `json:"id"`
 }
 
+// DeliveryMethod is who brings a delivery: data.object.method of a delivery.*
+// event. With DeliveryMethodStore the store brings the order itself: courier is
+// null and delivery.assigned is not sent. It is null on a store order not
+// accepted yet, one the shopper collects, or one from before this field: decode
+// it into a *DeliveryMethod. The list can grow.
+type DeliveryMethod string
+
+// The DeliveryMethod values known today.
+const (
+	DeliveryMethodCourier   DeliveryMethod = "courier"
+	DeliveryMethodWarehouse DeliveryMethod = "warehouse"
+	DeliveryMethodStore     DeliveryMethod = "store"
+)
+
 // ConstructWebhookEventV2 verifies the signature (as VerifyWebhookV2), then
 // parses the body as a WebhookEventV2. A signed body that is not JSON is
 // ReasonInvalidJSON. Signature is always checked first.
