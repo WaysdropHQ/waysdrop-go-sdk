@@ -21,7 +21,7 @@ type FieldError struct {
 	Message string `json:"message"`
 }
 
-// fieldErrorsOf reads details.errors, without anything that is not a field and
+// fieldErrorsOf reads the list of wrong fields, without anything that is not a field and
 // a message. It never fails: a bad entry must not lose the error. O(n).
 func fieldErrorsOf(value any) []FieldError {
 	entries, _ := value.([]any)
@@ -41,20 +41,25 @@ func fieldErrorsOf(value any) []FieldError {
 // with their HTTP status: the request can't be read, the key is refused, a
 // limit is reached, or Waysdrop is busy. (*Error).NextStep says what to do
 // about a refused key, a limit, SERVICE_BUSY and MAINTENANCE. The SDK does not
-// retry: when you send again, never do it for a 400, 413 or 415.
+// retry: when you send again, never do it for a 400, 413 or 415. On
+// client.Webhooks these codes are in (*Error).Reason instead: see
+// WebhookErrorStatus.
 var CommonErrorStatus = map[string]int{
 	// A field is wrong: see (*Error).FieldErrors.
-	"VALIDATION_FAILED":          400,
-	"API_KEY_MISSING":            401,
-	"API_KEY_WRONG_HEADER":       401,
-	"API_KEY_MALFORMED":          401,
-	"API_KEY_WRONG_TYPE":         401,
-	"API_KEY_INVALID":            401,
-	"API_KEY_WRONG_ENVIRONMENT":  401,
-	"API_KEY_IP_NOT_ALLOWED":     401,
-	"API_BILLING_UNPAID":         402,
-	"API_KEY_INACTIVE":           403,
-	"API_KEY_EXPIRED":            403,
+	"VALIDATION_FAILED":         400,
+	"API_KEY_MISSING":           401,
+	"API_KEY_WRONG_HEADER":      401,
+	"API_KEY_MALFORMED":         401,
+	"API_KEY_WRONG_TYPE":        401,
+	"API_KEY_INVALID":           401,
+	"API_KEY_WRONG_ENVIRONMENT": 401,
+	"API_KEY_IP_NOT_ALLOWED":    401,
+	"API_BILLING_UNPAID":        402,
+	"API_KEY_INACTIVE":          403,
+	"API_KEY_EXPIRED":           403,
+	// Waysdrop suspended a store of this account: contact support. The same key
+	// works again afterwards.
+	"API_KEY_STORE_SUSPENDED":    403,
 	"API_KEY_ORIGIN_NOT_ALLOWED": 403,
 	// 401 on a route that takes no public key at all.
 	"API_KEY_PUBLIC_NOT_ALLOWED": 403,
@@ -78,6 +83,62 @@ var CommonErrorStatus = map[string]int{
 var DeliveryRequestErrorStatus = map[string]int{
 	"PAYMENT_METHOD_NOT_SUPPORTED": 422,
 	"DELIVERY_TYPE_NOT_SUPPORTED":  422,
+}
+
+// PaymentErrorStatus lists the codes of CreatePaymentCheckout.
+var PaymentErrorStatus = map[string]int{
+	// No payment page for this amount or country. Nothing was charged.
+	"PAYMENT_UNAVAILABLE": 422,
+	// Too much for one payment: details.maximum.charge is the most the payer
+	// can pay now.
+	"TOP_UP_OVER_MAXIMUM": 422,
+}
+
+// CancelDeliveryErrorStatus lists the codes of CancelDeliveryRequest.
+var CancelDeliveryErrorStatus = map[string]int{
+	// The courier has collected it, or it has ended.
+	"DELIVERY_NOT_CANCELLABLE": 409,
+}
+
+// WebhookErrorStatus lists the codes of client.Webhooks, with their HTTP
+// status. The general ones come first. For a refused key or a limit
+// (*Error).Reason says exactly what is wrong, with a code of CommonErrorStatus
+// such as API_KEY_EXPIRED.
+var WebhookErrorStatus = map[string]int{
+	// An id is not a UUID, or the body can't be read.
+	"BAD_REQUEST":    400,
+	"INVALID_CURSOR": 400,
+	// A field is wrong: see (*Error).FieldErrors.
+	"VALIDATION_FAILED": 400,
+	// The key is missing, wrong or a public one: see (*Error).Reason.
+	"UNAUTHENTICATED": 401,
+	// Unpaid API usage: top up your merchant wallet.
+	"HTTP_402": 402,
+	// The key can't be used now: see (*Error).Reason.
+	"FORBIDDEN":                  403,
+	"RATE_LIMITED":               429,
+	"INTERNAL_ERROR":             500,
+	"SERVICE_UNAVAILABLE":        503,
+	"WEBHOOK_DELIVERY_NOT_FOUND": 404,
+	"WEBHOOK_ENDPOINT_NOT_FOUND": 404,
+	// It is being sent right now: look at it again in a moment.
+	"WEBHOOK_DELIVERY_IN_FLIGHT": 409,
+	// Switch the endpoint on first: UpdateEndpoint with Status WebhookEndpointEnabled.
+	"WEBHOOK_ENDPOINT_DISABLED": 409,
+	// You have details.max endpoints: delete one first.
+	"WEBHOOK_ENDPOINT_LIMIT": 409,
+	// Only an endpoint that is legacy already can be sent Format WebhookFormatLegacy.
+	"WEBHOOK_FORMAT_LEGACY_ONLY": 409,
+	// A legacy endpoint is always sent every event. Move it to v2 to choose.
+	"WEBHOOK_LEGACY_EVENTS_FIXED": 409,
+	// details.types names the ones we don't know.
+	"WEBHOOK_EVENT_TYPE_UNKNOWN": 422,
+	// From must be before To, at most 7 days before it and 28 days ago.
+	"WEBHOOK_REPLAY_RANGE_INVALID": 422,
+	// We can't send to this address: (*Error).Reason says why, such as NOT_HTTPS.
+	"WEBHOOK_URL_INVALID": 422,
+	// 5 pings a minute per endpoint.
+	"WEBHOOK_PING_RATE_LIMITED": 429,
 }
 
 // CollectionLinkErrorStatus lists the codes of ResendCollectionLink.
@@ -128,8 +189,12 @@ var MultiStopErrorStatus = map[string]int{
 	"NO_EQUIPPED_COURIERS":             422,
 	"POD_UNAVAILABLE":                  422,
 	"PAYMENT_METHOD_UNAVAILABLE":       422,
-	"RECIPIENT_PHONE_REQUIRED":         422,
-	"MAPS_UPSTREAM_UNAVAILABLE":        503,
+	// We don't know this currency. Nothing was created or charged.
+	"CURRENCY_UNAVAILABLE": 422,
+	// No payment page for this amount or country. Nothing was created or charged.
+	"PAYMENT_UNAVAILABLE":       422,
+	"RECIPIENT_PHONE_REQUIRED":  422,
+	"MAPS_UPSTREAM_UNAVAILABLE": 503,
 }
 
 // StorefrontErrorStatus lists the details.code values the Storefront routes

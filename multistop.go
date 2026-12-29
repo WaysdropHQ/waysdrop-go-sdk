@@ -360,11 +360,12 @@ func (d DeliveryStopsRequest) MarshalJSON() ([]byte, error) {
 
 // MultiStopPaymentInput is how the create is paid. Build it with WalletPayment
 // or CheckoutPayment: WALLET may carry WalletCurrency and never CallbackURL;
-// CHECKOUT never carries WalletCurrency and may carry CallbackURL.
+// CHECKOUT never carries WalletCurrency and may carry CallbackURL. Leave
+// CallbackURL out: CheckoutPayment("") is the normal use.
 type MultiStopPaymentInput struct {
 	Method         PaymentMethod
 	WalletCurrency string // WALLET only; ^[A-Z]{3}$
-	CallbackURL    string // CHECKOUT only; http(s), max 2048
+	CallbackURL    string // CHECKOUT only. Leave it out. Only pages of Waysdrop itself are accepted (400 otherwise).
 }
 
 // WalletPayment pays from the wallet; walletCurrency may be "".
@@ -372,7 +373,9 @@ func WalletPayment(walletCurrency string) MultiStopPaymentInput {
 	return MultiStopPaymentInput{Method: PaymentMethodWallet, WalletCurrency: walletCurrency}
 }
 
-// CheckoutPayment pays through the hosted checkout; callbackURL may be "".
+// CheckoutPayment pays through the hosted checkout: CheckoutPayment("") is the
+// normal use. Leave callbackURL out. Only pages of Waysdrop itself are accepted
+// (400 otherwise).
 func CheckoutPayment(callbackURL string) MultiStopPaymentInput {
 	return MultiStopPaymentInput{Method: PaymentMethodCheckout, CallbackURL: callbackURL}
 }
@@ -478,7 +481,10 @@ func (c CreateMultiStopDelivery) MarshalJSON() ([]byte, error) {
 
 // CreateMultiStopDeliveryOptions are the per-call options of CreateMultiStopDelivery.
 type CreateMultiStopDeliveryOptions struct {
-	// IdempotencyKey is required: ^[A-Za-z0-9_.:-]{1,255}$. Use one per booking and reuse it on every retry.
+	// IdempotencyKey is required: ^[A-Za-z0-9_.:-]{1,255}$. Use a new key for
+	// each booking, and the same key with the same body on every retry of it.
+	// The same key with another body is a 409 IDEMPOTENCY_KEY_REUSED: use a new
+	// key for a new booking.
 	IdempotencyKey string
 	// Currency is the display currency of the response; defaults to the client's.
 	Currency string
@@ -750,6 +756,10 @@ func (c *Client) QuoteMultiStopDelivery(body DeliveryStopsRequest) (MultiStopQuo
 // opts.IdempotencyKey is required and checked before any request. The body
 // never carries a currency; opts.Currency (else the client's display currency)
 // goes in the query.
+//
+// The key makes a retry safe: send the same key and the same body, and you get
+// the first delivery back and are charged once. The same key with another body
+// is a 409 IDEMPOTENCY_KEY_REUSED: use a new key for a new booking.
 func (c *Client) CreateMultiStopDelivery(body CreateMultiStopDelivery, opts CreateMultiStopDeliveryOptions) (MultiStopDeliveryResult, error) {
 	if !idempotencyKeyPattern.MatchString(opts.IdempotencyKey) {
 		return MultiStopDeliveryResult{}, errors.New("waysdrop: IdempotencyKey must match ^[A-Za-z0-9_.:-]{1,255}$")

@@ -4,6 +4,10 @@ type DisplayMoneyLocal struct {
 	Currency string  `json:"currency"`
 	Amount   float64 `json:"amount"`
 	Symbol   string  `json:"symbol,omitempty"`
+	// IsStale is true when the exchange rate is older than it should be.
+	IsStale bool `json:"isStale,omitempty"`
+	// FromSnapshot is true when the amount comes from the rate saved at the time.
+	FromSnapshot bool `json:"fromSnapshot,omitempty"`
 }
 
 type DisplayMoney struct {
@@ -241,6 +245,15 @@ type PaymentCheckoutResponse struct {
 	ChargeAmount     float64 `json:"charge_amount"`
 	AuthorizationURL string  `json:"authorization_url,omitempty"`
 	CheckoutURL      string  `json:"checkout_url,omitempty"`
+	// Credit is what your wallet gets when the payment is made; nil when the API
+	// sent none.
+	Credit *MinorAmount `json:"credit"`
+}
+
+// MinorAmount is money as integer minor units in a text, with its currency.
+type MinorAmount struct {
+	Minor    string `json:"minor"`
+	Currency string `json:"currency"`
 }
 
 type StoreProfile struct {

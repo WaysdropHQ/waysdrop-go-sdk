@@ -32,8 +32,8 @@ type Error struct {
 	// IDEMPOTENCY_REQUEST_IN_PROGRESS, 503 SERVICE_BUSY and MAINTENANCE) when it
 	// is delta-seconds; 0 otherwise.
 	RetryAfter time.Duration
-	// FieldErrors is details.errors: what is wrong with a VALIDATION_FAILED
-	// request, one entry per problem. Empty on any other error, and when no
+	// FieldErrors is what is wrong with a VALIDATION_FAILED request, one entry
+	// per problem. Empty on any other error, and when no
 	// single field is to blame (a body that is not JSON): Message says what is.
 	FieldErrors []FieldError
 	// NextStep is details.nextStep: what to do now, for you and your team. Don't
@@ -78,6 +78,8 @@ type Client struct {
 
 	// Storefront is the Storefront API (/api/stores): sell your own stores on your own site.
 	Storefront *StorefrontAPI
+	// Webhooks sets up where Waysdrop sends events (/v2/webhooks). Secret key only.
+	Webhooks *WebhooksAPI
 }
 
 type Options struct {
@@ -112,6 +114,7 @@ func NewClient(opts Options) (*Client, error) {
 		correlationID:   opts.CorrelationID,
 	}
 	c.Storefront = newStorefrontAPI(c)
+	c.Webhooks = &WebhooksAPI{c}
 	return c, nil
 }
 
@@ -213,16 +216,21 @@ func (c *Client) CreateDeliveryRequest(body map[string]any, currency string) (Cr
 
 // CreateDeliveryRequestOptions are the per-call options of CreateDeliveryRequestWithOptions.
 type CreateDeliveryRequestOptions struct {
-	// IdempotencyKey makes a retry safe: ^[A-Za-z0-9_.:-]{1,255}$. Use one per
-	// delivery and reuse it on every retry. "" sends none, and every call creates.
+	// IdempotencyKey makes a retry safe: ^[A-Za-z0-9_.:-]{1,255}$. Use a new
+	// key for each delivery, and the same key with the same body on every retry
+	// of it. You then get the first delivery back and are charged once. The same
+	// key with another body is a 409 IDEMPOTENCY_KEY_REUSED: nothing is created
+	// or charged. "" sends none, and every call creates a delivery.
 	IdempotencyKey string
 	// Currency is the display currency of the response; defaults to the client's.
 	Currency string
 }
 
 // CreateDeliveryRequestWithOptions is CreateDeliveryRequest with an optional
-// idempotency key: a repeat with the same key returns the first delivery and
-// charges nothing again. A malformed key fails before any request.
+// idempotency key: a repeat with the same key and body returns the first
+// delivery and charges nothing again. The same key with another body is a 409
+// IDEMPOTENCY_KEY_REUSED: nothing is created or charged. A malformed key fails
+// before any request.
 func (c *Client) CreateDeliveryRequestWithOptions(body map[string]any, opts CreateDeliveryRequestOptions) (CreateDeliveryResponse, error) {
 	var headers map[string]string
 	if opts.IdempotencyKey != "" {
@@ -320,6 +328,8 @@ func (c *Client) GetExchangeRate(from, to string) (ExchangeRateResponse, error) 
 	return decodeValue[ExchangeRateResponse](raw)
 }
 
+// ConvertCurrency is an estimate to show people. Never use it to charge or to
+// pay out.
 func (c *Client) ConvertCurrency(amount float64, from, to string) (ConvertCurrencyResponse, error) {
 	raw, err := c.get("/api/convert", map[string]string{
 		"amount": strconv.FormatFloat(amount, 'f', -1, 64),
@@ -395,12 +405,17 @@ func (c *Client) request(method, path string, body any, currency string, query m
 	}
 
 	var reqBody io.Reader
-	if body != nil {
-		b, err := json.Marshal(body)
+	var contentType string
+	switch b := body.(type) {
+	case nil:
+	case formBody:
+		reqBody, contentType = bytes.NewReader(b.data), b.contentType
+	default:
+		data, err := json.Marshal(b)
 		if err != nil {
 			return nil, err
 		}
-		reqBody = bytes.NewReader(b)
+		reqBody, contentType = bytes.NewReader(data), "application/json"
 	}
 
 	req, err := http.NewRequest(method, u.String(), reqBody)
@@ -412,8 +427,8 @@ func (c *Client) request(method, path string, body any, currency string, query m
 	}
 	req.Header.Set("api-key", c.apiKey.reveal())
 	req.Header.Set("Accept", "application/json")
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
 	}
 	if c.correlationID != "" {
 		req.Header.Set(correlationHeader, c.correlationID)
@@ -456,7 +471,15 @@ func (c *Client) request(method, path string, body any, currency string, query m
 		if callID == "" {
 			callID = resp.Header.Get(correlationHeader)
 		}
+		// /api/* and /v2/* put the quota and the wrong fields in different places.
 		quota, _ := parsed["quota"].(map[string]any)
+		if quota == nil {
+			quota, _ = details["quota"].(map[string]any)
+		}
+		fieldErrors := details["errors"]
+		if fieldErrors == nil {
+			fieldErrors = parsed["errors"]
+		}
 		pathVal, _ := parsed["path"].(string)
 		return nil, newAPIError(&Error{
 			StatusCode:    statusCode,
@@ -465,7 +488,7 @@ func (c *Client) request(method, path string, body any, currency string, query m
 			Quota:         quota,
 			Path:          pathVal,
 			RetryAfter:    parseRetryAfter(resp.Header.Get("Retry-After")),
-			FieldErrors:   fieldErrorsOf(details["errors"]),
+			FieldErrors:   fieldErrorsOf(fieldErrors),
 			NextStep:      nextStep,
 			CorrelationID: callID,
 		})
