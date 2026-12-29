@@ -411,3 +411,33 @@ func TestWebhookV2_LegacyVerifySignatureUnchanged(t *testing.T) {
 		t.Error("a v2 header must not pass the legacy verifier")
 	}
 }
+
+// Known, null and unknown delivery methods all come through.
+func TestWebhookDeliveryMethod(t *testing.T) {
+	known := func(m waysdrop.DeliveryMethod) *waysdrop.DeliveryMethod { return &m }
+	cases := map[string]*waysdrop.DeliveryMethod{
+		`"courier"`:   known(waysdrop.DeliveryMethodCourier),
+		`"warehouse"`: known(waysdrop.DeliveryMethodWarehouse),
+		`"store"`:     known(waysdrop.DeliveryMethodStore),
+		`"drone"`:     known(waysdrop.DeliveryMethod("drone")),
+		`null`:        nil,
+	}
+	for sent, want := range cases {
+		body := []byte(`{"id":"evt_m","type":"delivery.collected","data":{"object":{"object":"delivery","id":"d1","method":` + sent + `}}}`)
+		var event waysdrop.WebhookEventV2
+		var data struct {
+			Object struct {
+				Method *waysdrop.DeliveryMethod `json:"method"`
+			} `json:"object"`
+		}
+		if err := json.Unmarshal(body, &event); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(event.Data, &data); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(data.Object.Method, want) {
+			t.Errorf("method %s: got %v", sent, data.Object.Method)
+		}
+	}
+}
