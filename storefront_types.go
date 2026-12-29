@@ -208,6 +208,8 @@ type StorefrontProduct struct {
 	Options      []StorefrontProductOption `json:"options"`
 	Variants     []StorefrontVariant       `json:"variants"`
 	NeedsChoices bool                      `json:"needsChoices"`
+	// Condition is NEW or USED; nil when the store has not said.
+	Condition *string `json:"condition"`
 	// TakesPriceOffers: a signed-in shopper can offer a lower price now (PriceOffers.Make).
 	TakesPriceOffers bool   `json:"takesPriceOffers"`
 	WeightGrams      int    `json:"weightGrams"`
@@ -442,6 +444,24 @@ const (
 	StorefrontSyncUnpublished StorefrontSyncStatus = "UNPUBLISHED"
 )
 
+// StorefrontSyncCondition says whether a synced product is new or used.
+type StorefrontSyncCondition string
+
+const (
+	StorefrontSyncConditionNew  StorefrontSyncCondition = "NEW"
+	StorefrontSyncConditionUsed StorefrontSyncCondition = "USED"
+	// StorefrontSyncConditionClear removes the saved condition: it is sent as null.
+	StorefrontSyncConditionClear StorefrontSyncCondition = "CLEAR"
+)
+
+// MarshalJSON writes StorefrontSyncConditionClear as null.
+func (c StorefrontSyncCondition) MarshalJSON() ([]byte, error) {
+	if c == StorefrontSyncConditionClear {
+		return []byte("null"), nil
+	}
+	return json.Marshal(string(c))
+}
+
 // StorefrontSyncProduct is one product of a sync, found by SKU. A field left
 // out keeps its value; a new product needs name, price, images, category and
 // weightGrams.
@@ -457,6 +477,8 @@ type StorefrontSyncProduct struct {
 	Options     []StorefrontProductOption `json:"options,omitempty"`
 	Variants    []StorefrontSyncVariant   `json:"variants,omitempty"`
 	Status      StorefrontSyncStatus      `json:"status,omitempty"`
+	// Condition left out keeps the saved one; StorefrontSyncConditionClear removes it.
+	Condition StorefrontSyncCondition `json:"condition,omitempty"`
 }
 
 // StorefrontProductSyncRequest is the body of Catalogue.SyncProducts.

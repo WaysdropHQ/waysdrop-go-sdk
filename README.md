@@ -76,13 +76,16 @@ case errors.As(err, &apiErr):
 
 `Code()` is `details.code` (`waysdrop.MultiStopErrorStatus` lists the multi-stop codes with their status), `Field()` and `Reason()` are `details.field` and `details.reason`, and `RetryAfter` comes from `Retry-After` (0 when absent). New codes can appear: fall back on `StatusCode`.
 
-`waysdrop.CommonErrorStatus` has the codes any `/api/*` call can return, `waysdrop.StorefrontErrorStatus` those of the Storefront API, and `waysdrop.DeliveryRequestErrorStatus` the two only `CreateDeliveryRequest` returns. `PRICING_UNAVAILABLE` is 422 on a delivery (sending it again does not help) and 503 on the Storefront (try again in a moment).
+`waysdrop.CommonErrorStatus` has the codes any `/api/*` call can return, `waysdrop.StorefrontErrorStatus` those of the Storefront API, `waysdrop.DeliveryRequestErrorStatus` the two only `CreateDeliveryRequest` returns, `waysdrop.PaymentErrorStatus` those of `CreatePaymentCheckout`, `waysdrop.CancelDeliveryErrorStatus` and `waysdrop.CollectionLinkErrorStatus` those of cancelling and of the collection link, and `waysdrop.WebhookErrorStatus` those of `client.Webhooks`. On `client.Webhooks` a refused key has the general code `UNAUTHENTICATED` or `FORBIDDEN`, and `Reason()` has the exact one, such as `API_KEY_EXPIRED`. `PRICING_UNAVAILABLE` is 422 on a delivery (sending it again does not help) and 503 on the Storefront (try again in a moment).
 
 | Status | `Code()` | What to do |
 | ------ | -------- | ---------- |
 | 400 | `VALIDATION_FAILED` | Fix the fields in `FieldErrors`. It is empty when no single field is wrong, such as a body that is not JSON: read `Message`. |
 | 401, 403 | `API_KEY_...`, `SECRET_KEY_IN_BROWSER` | The key is missing, wrong, expired, switched off or not allowed here. `NextStep` says what to do. |
 | 402 | `API_BILLING_UNPAID` | Top up your merchant wallet. |
+| 403 | `API_KEY_STORE_SUSPENDED` | Waysdrop suspended a store of your account. Contact support. The same key works again when the suspension ends. |
+| 409 | `IDEMPOTENCY_KEY_REUSED` | This key was used with another body. Nothing was done. To retry, send the first body again; for something new, use a new key. |
+| 422 | `PAYMENT_UNAVAILABLE` | We can't open a payment page for this amount or country. Nothing was created or charged. |
 | 413, 415 | `PAYLOAD_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE` | Change the request. Sending it again does not help. |
 | 429 | `RATE_LIMITED`, `QUOTA_EXCEEDED` | Wait `RetryAfter`. |
 | 503 | `MAINTENANCE` | Nothing was done. Send it again after `RetryAfter`, with the same idempotency key. |
@@ -135,6 +138,37 @@ pricing, err := client.GetPricing(map[string]any{
 | `DeletePackage(packageID)`              | `DELETE /api/package/:id` | `error`                    |
 | `ListPackages(currency)`                | `GET /api/packages`       | `[]DeliveryPackage, error` |
 
+#### Photos of a package
+
+| Method                | HTTP                                  | Returns                       |
+| --------------------- | ------------------------------------- | ----------------------------- |
+| `UploadImages(files)` | `POST /file/bulk-upload?use=delivery` | `UploadImagesResponse, error` |
+
+Upload the photo first, then save its address on the package:
+
+```go
+uploaded, err := client.UploadImages([]waysdrop.ImageFile{waysdrop.ImagePath("shoes.jpg")})
+if err != nil {
+    return err
+}
+image := uploaded.URLs[0]
+if image.Error != "" {
+    return errors.New("the photo was not saved: send it again")
+}
+
+_, err = client.CreateOrUpdatePackage(map[string]any{
+    "name": "Shoes", "quantity": 1, "weight": waysdrop.PackageWeightInput{Value: "1.2", Unit: waysdrop.PackageWeightKg},
+    "image": image.URL, // within 24 hours of the upload
+}, "")
+```
+
+- **What you can send:** 1 to 7 images of up to 9 MB each, as JPG, PNG, WebP, GIF or AVIF. An image is `waysdrop.ImageBytes(data)`, `waysdrop.ImageReader(r)` or `waysdrop.ImagePath("shoes.jpg")`. Never pass a path that comes from a user.
+- **iPhone photos** are often HEIC files, which are not accepted. Turn them into a JPG or PNG first.
+- **A wrong file is refused before anything is sent**, with an error that says which one and why. The API checks again, and answers with status 400, 413 or 415.
+- **`URLs` has one entry per image, in your order.** One that could not be saved has `Error` `UPLOAD_FAILED`: send that one again.
+- **Photos are private.** An address opens for 15 to 30 minutes, so don't save it to show later.
+- Each upload is one billed call, however many images it has. Seven large photos can take longer than 30 seconds to send: give the client a longer `Timeout`.
+
 ### Deliveries
 
 | Method                                     | HTTP                           | Returns                         |
@@ -146,7 +180,7 @@ pricing, err := client.GetPricing(map[string]any{
 | `GetDelivery(deliveryID, currency)`        | `GET /api/deliveries/:id`      | `DeliveryDetail, error`         |
 | `ResendCollectionLink(deliveryID)`         | `POST /api/deliveries/:id/collection-link` | `ResendCollectionLinkResponse, error` |
 
-To make a retry of a create safe, use `CreateDeliveryRequestWithOptions` with one `IdempotencyKey` per delivery and send the same key on every retry: a repeat returns the first delivery and charges nothing again.
+To make a retry of a create safe, use `CreateDeliveryRequestWithOptions` with one `IdempotencyKey` per delivery and send the same key on every retry: use a new key for each delivery, and the same key with the same body on every retry of it. You then get the first delivery back and are charged once. The same key with another body is a 409 `IDEMPOTENCY_KEY_REUSED`: nothing is created or charged. Without a key, every call creates a delivery.
 
 The answer of a create has `Engine`, `Payment` (your part: `Status`, and on the first answer `Method`, `Reference`, `Due` and `Debits`) and `Quote.Total` (the whole fee, whoever pays it). All three are unset when `externalReference` matched an older delivery.
 
@@ -199,7 +233,7 @@ if err != nil {
 }
 total, _ := waysdrop.ParseMinorUnits(quote.Total) // *big.Int, 750000: integer minor units
 
-// 3. Book it within 15 minutes. One idempotency key per booking; reuse it on every retry.
+// 3. Book it within 15 minutes. One idempotency key per booking: send the same key and the same body on every retry.
 body := waysdrop.NewCreateFromQuote(quote.QuoteID, waysdrop.WalletPayment(""))
 body.ExternalReference = "order-48291"
 booked, err := client.CreateMultiStopDelivery(body, waysdrop.CreateMultiStopDeliveryOptions{IdempotencyKey: uuid.NewString()})
@@ -222,6 +256,7 @@ if delivery.IsV2() {
 
 (`uuid` is any UUID source you already use; the key only has to match `^[A-Za-z0-9_.:-]{1,255}$`.)
 
+- **Idempotency key:** the same key with another body is a 409 `IDEMPOTENCY_KEY_REUSED`, and nothing is booked. Use a new key for a new booking.
 - **Either/or:** send `QuoteID` (the price you were quoted) **or** `Stops` (priced now): `NewCreateFromQuote` and `NewCreateFromStops` build one, and `MarshalJSON` refuses both or neither. It also refuses a stop option beside a `QuoteID`, `CallbackURL` with `WALLET` (`WalletPayment` / `CheckoutPayment`), a `SCHEDULED` time without a `Slot`, and a `CourierChoice` without the id its mode needs, all before any request.
 - **Delivery codes:** each drop-off completes with its recipient's code, so each needs `Recipient.Phone` (or `Address.ContactPhone`). `RequireDeliveryProofCode` false turns codes off, except when any drop-off has `PayOnDelivery`. Otherwise the create is a 422 `RecipientPhoneRequiredError`. The quote checks only pay-on-delivery drops, because the code setting comes with the create.
 - **One courier:** drop-offs with a different `FleetTypeID`, timing or `Courier` are 400 `STOPS_INVALID_INPUT` (`Reason()`: `VEHICLES_DIFFER`, `TIMING` or `COURIERS_DIFFER`). Book them as separate deliveries.
@@ -261,6 +296,8 @@ if delivery.IsV2() {
 | `Storefront.Returns.Book(storeID, orderID, body, opts)`             | `POST .../orders/{orderId}/return`      | `StorefrontReturn, error`                    |
 
 `opts.ShopperToken` is needed by `Me`, `SignOut`, `Orders.Create` and all of `Returns` and `PriceOffers`, optional on `Orders.Quote` and `Orders.Get`. `opts.IdempotencyKey` is needed by `SyncProducts`, `Stock.Set`, `Orders.Create`, `Returns.Book` and every `PriceOffers` call that changes something.
+
+A product's `Condition` is `NEW`, `USED`, or `nil` when the store has not said. In `Catalogue.SyncProducts`, leave `Condition` out to keep it, or send `waysdrop.StorefrontSyncConditionClear` to clear it.
 
 A store that is suspended, inactive or switched off answers `403 STORE_NOT_TRADING` (`waysdrop.IsCode(err, "STORE_NOT_TRADING")`). These calls still work: `Catalogue.ListStores`, `Shoppers.Me`, `Shoppers.SignOut`, `Orders.Get`, `Orders.List`, `Returns`, and reading price offers.
 
@@ -380,6 +417,10 @@ log.Println(fromBranch.Totals.Total.AmountMinor)
 
 Include `externalReference` in checkout / delivery bodies for idempotent reconciliation.
 
+Leave `callbackUrl` out: only Waysdrop's own pages are accepted there. After paying, the payer sees Waysdrop's own "paid" page.
+
+Two errors to expect, both 422, and nothing was charged: `PAYMENT_UNAVAILABLE` (we can't open a payment page for this amount or country) and `TOP_UP_OVER_MAXIMUM` (too much for one payment: `Details["maximum"]` has the most you can ask for).
+
 ### FX
 
 | Method                              | HTTP                     | Returns                          |
@@ -408,11 +449,87 @@ fmt.Println(envelope.Event, envelope.Data["trackingId"])
 
 Use `webhooks_middleware.go` for HTTP middleware integration.
 
+### Set up webhooks
+
+A webhook is a message Waysdrop sends to your server when something happens, such as a delivery being collected. An **endpoint** is the address of yours it goes to. Set them up here or in the dashboard. Secret key only; none of these calls is billed.
+
+| Method                                        | HTTP                                             | Returns                  |
+| --------------------------------------------- | ------------------------------------------------ | ------------------------ |
+| `Webhooks.ListEventTypes()`                   | `GET /v2/webhooks/event-types`                   | `WebhookEventCatalogue`  |
+| `Webhooks.CreateEndpoint(body)`               | `POST /v2/webhooks/endpoints`                    | `WebhookEndpointCreated` |
+| `Webhooks.ListEndpoints()`                    | `GET /v2/webhooks/endpoints`                     | `WebhookEndpointList`    |
+| `Webhooks.GetEndpoint(endpointID)`            | `GET /v2/webhooks/endpoints/{id}`                | `WebhookEndpoint`        |
+| `Webhooks.UpdateEndpoint(endpointID, body)`   | `PATCH /v2/webhooks/endpoints/{id}`              | `WebhookEndpointUpdated` |
+| `Webhooks.DeleteEndpoint(endpointID)`         | `DELETE /v2/webhooks/endpoints/{id}`             | `WebhookEndpointDeleted` |
+| `Webhooks.RotateSecret(endpointID, opts)`     | `POST /v2/webhooks/endpoints/{id}/secret/rotate` | `WebhookSecretRotated`   |
+| `Webhooks.Ping(endpointID)`                   | `POST /v2/webhooks/endpoints/{id}/ping`          | `WebhookPingSent`        |
+| `Webhooks.ListDeliveries(endpointID, params)` | `GET /v2/webhooks/endpoints/{id}/deliveries`     | `WebhookDeliveryPage`    |
+| `Webhooks.Replay(endpointID, body)`           | `POST /v2/webhooks/endpoints/{id}/replay`        | `WebhookReplayQueued`    |
+| `Webhooks.GetDelivery(deliveryID)`            | `GET /v2/webhooks/deliveries/{id}`               | `WebhookDeliveryDetail`  |
+| `Webhooks.ResendDelivery(deliveryID)`         | `POST /v2/webhooks/deliveries/{id}/resend`       | `WebhookDelivery`        |
+
+```go
+// 1. Add your address. Save the secret now: it is never shown again.
+created, err := client.Webhooks.CreateEndpoint(waysdrop.CreateWebhookEndpoint{
+    URL:           "https://shop.example/webhooks/waysdrop",
+    EnabledEvents: []string{"delivery.collected", "delivery.delivered"}, // or "*" for everything
+    Description:   "Order updates",
+})
+if err != nil {
+    return err
+}
+saveSecret(created.Secret) // your own function
+
+// 2. Send a test event, and see how it went.
+ping, err := client.Webhooks.Ping(created.Endpoint.ID)
+if err != nil {
+    return err
+}
+delivery, err := client.Webhooks.GetDelivery(ping.DeliveryID)
+if err != nil {
+    return err
+}
+log.Println(delivery.Status) // "pending" for the first moments; then see ResponseStatus and ErrorCode
+```
+
+`CreateEndpoint` is not safe to repeat: every call makes an endpoint. When an answer got lost, look in `ListEndpoints` first. An account can have 16.
+
+**Your server was down?** Send the events of that time again, up to 28 days back and 7 days per call:
+
+```go
+to := time.Now()
+body := waysdrop.ReplayWebhooks{From: to.Add(-24 * time.Hour), To: to, Scope: waysdrop.WebhookReplayUndelivered}
+for {
+    queued, err := client.Webhooks.Replay(endpointID, body)
+    if err != nil {
+        return err
+    }
+    if queued.NextFrom == nil {
+        break
+    }
+    body.From, body.FromText = time.Time{}, *queued.NextFrom // there is more
+}
+```
+
+`WebhookReplayUndelivered` sends only what your address never accepted. Your server can still get an event twice: skip an `event.ID` you already handled.
+
+**An endpoint can switch itself off:** when your address answers 410, or accepts nothing for 3 days. `DisabledReason` says why. Switch it on with `UpdateEndpoint(id, waysdrop.UpdateWebhookEndpoint{Status: waysdrop.WebhookEndpointEnabled})`, then replay what you missed.
+
+**Errors.** `waysdrop.WebhookErrorStatus` lists them. When the key is refused, `Code()` is a general `UNAUTHENTICATED` or `FORBIDDEN`, and `Reason()` has the exact one, such as `API_KEY_EXPIRED`:
+
+```go
+_, err = client.Webhooks.CreateEndpoint(waysdrop.CreateWebhookEndpoint{URL: "http://shop.example/hook", EnabledEvents: []string{"*"}})
+var refused *waysdrop.Error
+if errors.As(err, &refused) && refused.Code() == "WEBHOOK_URL_INVALID" {
+    log.Println(refused.Reason()) // "NOT_HTTPS"
+}
+```
+
 ### Webhooks v2
 
 `total` on `order.*` and `amount` on `payment.*` are in US dollars. `charge` is what the shopper paid, or got back on a refund, in their currency; it can be null on an old order. An `order.*` object also has `checkoutId` and `paymentReference`; `Storefront.Orders.Get` gives you the whole order, typed.
 
-An endpoint sends one of two formats. **v2** endpoints (managed under `/v2/webhooks/*`) carry a `Waysdrop-Signature` header and are verified with `VerifyWebhookV2` / `ConstructWebhookEventV2`. **Legacy** endpoints carry `x-waysdrop-signature` and use `VerifySignature` (above, unchanged). **Always verify the raw request body**: re-serializing JSON breaks the signature.
+An endpoint sends one of two formats. **v2** endpoints (all new ones) carry a `Waysdrop-Signature` header and are verified with `VerifyWebhookV2` / `ConstructWebhookEventV2`. **Legacy** endpoints carry `x-waysdrop-signature` and use `VerifySignature` (above, unchanged). **Always verify the raw request body**: re-serializing JSON breaks the signature.
 
 | Function                                                                                          | Description                                                                      |
 | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
@@ -422,7 +539,7 @@ An endpoint sends one of two formats. **v2** endpoints (managed under `/v2/webho
 
 Header: `Waysdrop-Signature: t=<unix seconds>,v1=<hex>[,v1=<hex>]`, where each `v1` is lowercase hex `HMAC-SHA256(key = your endpoint secret "whsec_…", message = t + "." + rawBody)`. The timestamp is inside the MAC, so a captured request cannot be replayed once it is older than the tolerance (default 300 s either way: `opts.ToleranceSeconds`, a `*int64`; `opts.Now` returns unix **seconds**, for tests). A negative tolerance returns a plain error, never a pass.
 
-**Secret rotation.** After a rotate, Waysdrop signs with the new and the previous secret (one `v1` each) until the previous one expires. Configure both during the window: `[]string{current, previous}`. Empty entries are skipped.
+**Secret rotation.** After a rotate (`client.Webhooks.RotateSecret`), Waysdrop signs with the new and the previous secret (one `v1` each) until the previous one expires. Configure both during the window: `[]string{current, previous}`. Empty entries are skipped.
 
 `WebhookSignatureError.Reason`, in the order the checks run: `ReasonMissingHeader`, `ReasonNoSecrets`, `ReasonMalformedHeader`, `ReasonTimestampOutOfTolerance`, `ReasonSignatureMismatch`, `ReasonInvalidJSON` (only from `ConstructWebhookEventV2`); the strings are `MISSING_HEADER` and so on. Messages never include the body, the header or a secret. Every secret is compared with every signature in constant time.
 

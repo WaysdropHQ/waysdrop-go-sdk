@@ -140,7 +140,7 @@ func TestStorefrontSignOutFailuresAreToldApartAndSentOnce(t *testing.T) {
 }
 
 func TestEveryCommonCodeCarriesItsStatusNextStepAndCorrelationID(t *testing.T) {
-	if len(waysdrop.CommonErrorStatus) != 21 {
+	if len(waysdrop.CommonErrorStatus) != 22 {
 		t.Errorf("%d common codes", len(waysdrop.CommonErrorStatus))
 	}
 	for code, status := range waysdrop.CommonErrorStatus {
