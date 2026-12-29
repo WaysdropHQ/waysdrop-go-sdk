@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (API 3.1.0)
+## 2.6.0 (API 3.1.0) - 2026-12-29
 
 Nothing you wrote for 2.5.0 has to change, unless you build `DisplayMoneyLocal`, `PaymentCheckoutResponse`, `StorefrontProduct` or `StorefrontSyncProduct` without field names.
 
